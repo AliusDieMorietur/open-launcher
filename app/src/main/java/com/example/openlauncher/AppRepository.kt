@@ -61,6 +61,27 @@ object SectionIndexer {
     }
 }
 
+object AppSearchFilter {
+    fun filter(apps: List<AppEntry>, rawQuery: String): List<AppEntry> =
+        filterByLabel(apps, rawQuery) { it.label }
+
+    fun <T> filterByLabel(items: List<T>, rawQuery: String, labelOf: (T) -> String): List<T> {
+        val query = rawQuery.trim().lowercase(Locale.getDefault())
+        if (query.isEmpty()) return items
+
+        val prefixMatches = mutableListOf<T>()
+        val containsMatches = mutableListOf<T>()
+        for (item in items) {
+            val lowerLabel = labelOf(item).lowercase(Locale.getDefault())
+            when {
+                lowerLabel.startsWith(query) -> prefixMatches.add(item)
+                lowerLabel.contains(query) -> containsMatches.add(item)
+            }
+        }
+        return prefixMatches + containsMatches
+    }
+}
+
 class AppRepository(private val context: Context) {
 
     private val launcherApps: LauncherApps?

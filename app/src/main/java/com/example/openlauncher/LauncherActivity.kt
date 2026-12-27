@@ -1,5 +1,6 @@
 package com.example.openlauncher
 
+import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.LauncherApps
@@ -8,8 +9,15 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.os.UserHandle
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Menu
+import android.view.MotionEvent
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
@@ -25,8 +33,16 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 class LauncherActivity : AppCompatActivity() {
+
+    private sealed class Mode {
+        data object Home : Mode()
+        data class Section(val key: String) : Mode()
+        data object Settings : Mode()
+        data object Search : Mode()
+    }
 
     private lateinit var roleHelper: LauncherRoleHelper
     private lateinit var appRepository: AppRepository
@@ -42,6 +58,13 @@ class LauncherActivity : AppCompatActivity() {
     private lateinit var focusedSectionList: RecyclerView
     private lateinit var focusedAdapter: LauncherListAdapter
 
+    private lateinit var searchOverlay: View
+    private lateinit var searchInput: EditText
+    private lateinit var searchClearButton: ImageButton
+    private lateinit var searchEmptyText: TextView
+    private lateinit var searchList: RecyclerView
+    private lateinit var searchAdapter: LauncherListAdapter
+
     private lateinit var waveAlphabetView: WaveAlphabetView
 
     private val backgroundExecutor = Executors.newSingleThreadExecutor()
@@ -49,15 +72,19 @@ class LauncherActivity : AppCompatActivity() {
 
     private var allApps: List<AppEntry> = emptyList()
     private var appsBySection: Map<String, List<AppEntry>> = emptyMap()
-    private var sectionPositions: Map<WaveAlphabetView.RailItem, Int> = emptyMap()
-    private var activeFocusedSection: String? = null
+    private var currentMode: Mode = Mode.Home
     private var roleRequestLaunchedAtMs: Long = 0L
+
+    private var insetLeft = 0
+    private var insetTop = 0
+    private var insetRight = 0
+    private var insetBottom = 0
 
     private val requestRoleLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val elapsedMs = SystemClock.elapsedRealtime() - roleRequestLaunchedAtMs
-        rebuildVisibleList()
+        refreshUiForCurrentMode()
         if (result.resultCode != RESULT_OK &&
             !roleHelper.isDefaultHomeLauncher() &&
             elapsedMs < 400L
@@ -102,15 +129,22 @@ class LauncherActivity : AppCompatActivity() {
         focusedSectionOverlay = findViewById(R.id.focusedSectionOverlay)
         focusedSectionTitle = findViewById(R.id.focusedSectionTitle)
         focusedSectionList = findViewById(R.id.focusedSectionList)
+        searchOverlay = findViewById(R.id.searchOverlay)
+        searchInput = findViewById(R.id.searchInput)
+        searchClearButton = findViewById(R.id.searchClearButton)
+        searchEmptyText = findViewById(R.id.searchEmptyText)
+        searchList = findViewById(R.id.searchList)
         waveAlphabetView = findViewById(R.id.waveAlphabetView)
 
         setupLists()
+        setupSearchControls()
+        setupSwipeUpToSearch()
         setupWaveRail()
         applySystemBarInsets()
         setupBackHandling()
 
         focusedSectionOverlay.setOnClickListener {
-            dismissFocusedSection(returnToHome = false)
+            showHomeMode()
         }
 
         launcherAppsService = getSystemService(LauncherApps::class.java)
@@ -126,15 +160,14 @@ class LauncherActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (allApps.isNotEmpty()) {
-            rebuildVisibleList()
+            refreshUiForCurrentMode()
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        // Pressing Home while already on the launcher snaps cleanly back to Favorites on top.
-        dismissFocusedSection(returnToHome = true)
+        showHomeMode()
     }
 
     override fun onDestroy() {
@@ -156,25 +189,6 @@ class LauncherActivity : AppCompatActivity() {
         )
         mainList.layoutManager = mainLayoutManager
         mainList.adapter = mainAdapter
-        mainList.setHasFixedSize(false)
-
-        mainList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                if (activeFocusedSection != null) return
-                val firstVisible = mainLayoutManager.findFirstVisibleItemPosition()
-                if (firstVisible == RecyclerView.NO_POSITION) return
-                val item = mainAdapter.getItemAt(firstVisible) ?: return
-                val railItem = when (item) {
-                    is LauncherListItem.ClockHeader,
-                    is LauncherListItem.HintRow -> WaveAlphabetView.RailItem.Favorites
-
-                    is LauncherListItem.SectionHeader -> item.railItem
-                    is LauncherListItem.AppRow -> item.railItem
-                    is LauncherListItem.SettingRow -> WaveAlphabetView.RailItem.Settings
-                }
-                waveAlphabetView.setHighlightedItem(railItem)
-            }
-        })
 
         focusedAdapter = LauncherListAdapter(
             onAppClick = ::handleAppClick,
@@ -183,34 +197,105 @@ class LauncherActivity : AppCompatActivity() {
         )
         focusedSectionList.layoutManager = LinearLayoutManager(this)
         focusedSectionList.adapter = focusedAdapter
+
+        searchAdapter = LauncherListAdapter(
+            onAppClick = ::handleAppClick,
+            onAppLongClick = ::handleAppLongClick,
+            onSettingClick = ::handleSettingClick
+        )
+        searchList.layoutManager = LinearLayoutManager(this)
+        searchList.adapter = searchAdapter
+    }
+
+    private fun setupSearchControls() {
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                val query = s?.toString().orEmpty()
+                searchClearButton.visibility = if (query.isNotEmpty()) View.VISIBLE else View.GONE
+                bindSearchResults(query)
+            }
+        })
+
+        searchInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                val matches = AppSearchFilter.filter(allApps, searchInput.text?.toString().orEmpty())
+                if (matches.size == 1) {
+                    handleAppClick(matches.first(), searchInput)
+                    return@setOnEditorActionListener true
+                }
+                hideKeyboard()
+                true
+            } else {
+                false
+            }
+        }
+
+        searchClearButton.setOnClickListener {
+            searchInput.text?.clear()
+        }
+
+        searchList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    hideKeyboard()
+                }
+            }
+        })
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupSwipeUpToSearch() {
+        val swipeThresholdPx = dpToPx(64).toFloat()
+        var downX = 0f
+        var downY = 0f
+        var wasAtBottomOnDown = false
+        var triggeredSearch = false
+
+        mainList.setOnTouchListener { _, event ->
+            if (currentMode != Mode.Home) return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    wasAtBottomOnDown = !mainList.canScrollVertically(1)
+                    triggeredSearch = false
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    if (wasAtBottomOnDown && !triggeredSearch) {
+                        val dx = event.x - downX
+                        val dy = event.y - downY
+                        if (dy < -swipeThresholdPx && abs(dy) > abs(dx) * 1.35f) {
+                            triggeredSearch = true
+                            showSearchMode()
+                            return@setOnTouchListener true
+                        }
+                    }
+                }
+            }
+            false
+        }
     }
 
     private fun setupWaveRail() {
         waveAlphabetView.listener = object : WaveAlphabetView.Listener {
             override fun onScrubStart() {
+                hideKeyboard()
                 animateDim(visible = true)
             }
 
             override fun onItemSelected(item: WaveAlphabetView.RailItem) {
                 when (item) {
-                    WaveAlphabetView.RailItem.Favorites -> {
-                        hideFocusedSectionImmediate()
-                        scrollMainListTo(WaveAlphabetView.RailItem.Favorites)
-                    }
-
-                    WaveAlphabetView.RailItem.Settings -> {
-                        hideFocusedSectionImmediate()
-                        scrollMainListTo(WaveAlphabetView.RailItem.Settings)
-                    }
-
-                    is WaveAlphabetView.RailItem.Section -> {
-                        showFocusedSection(item.key)
-                    }
+                    WaveAlphabetView.RailItem.Favorites -> showHomeMode(keepDim = true)
+                    WaveAlphabetView.RailItem.Settings -> showSettingsMode()
+                    is WaveAlphabetView.RailItem.Section -> showSectionMode(item.key)
                 }
             }
 
             override fun onScrubEnd(finalItem: WaveAlphabetView.RailItem?) {
-                if (finalItem !is WaveAlphabetView.RailItem.Section) {
+                if (finalItem == WaveAlphabetView.RailItem.Favorites || finalItem == null) {
                     animateDim(visible = false)
                 }
             }
@@ -220,30 +305,53 @@ class LauncherActivity : AppCompatActivity() {
     private fun applySystemBarInsets() {
         val root = findViewById<View>(R.id.launcherRoot)
         val baseMainBottom = mainList.paddingBottom
-        val baseFocusedEnd = focusedSectionOverlay.paddingEnd
+        val baseSearchListBottom = searchList.paddingBottom
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
-            val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val systemBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+            insetLeft = systemBars.left
+            insetTop = systemBars.top
+            insetRight = systemBars.right
+            insetBottom = systemBars.bottom
+
             mainList.setPadding(
-                insets.left,
-                insets.top,
-                insets.right,
-                baseMainBottom + insets.bottom
+                insetLeft,
+                insetTop,
+                insetRight,
+                baseMainBottom + insetBottom
             )
-            focusedSectionOverlay.setPadding(
-                insets.left,
-                insets.top + dpToPx(24),
-                baseFocusedEnd + insets.right,
-                insets.bottom + dpToPx(24)
+            updateFocusedOverlayPadding()
+            searchOverlay.setPadding(
+                insetLeft,
+                insetTop,
+                dpToPx(56) + insetRight,
+                0
+            )
+            searchList.setPadding(
+                0,
+                0,
+                0,
+                baseSearchListBottom + maxOf(insetBottom, ime.bottom)
             )
             waveAlphabetView.setPadding(
                 0,
-                insets.top,
-                insets.right,
-                insets.bottom
+                insetTop,
+                insetRight,
+                insetBottom
             )
             WindowInsetsCompat.CONSUMED
         }
+    }
+
+    private fun updateFocusedOverlayPadding() {
+        val trailingPadding = if (currentMode is Mode.Settings) dpToPx(56) else dpToPx(124)
+        focusedSectionOverlay.setPadding(
+            insetLeft,
+            insetTop + dpToPx(24),
+            trailingPadding + insetRight,
+            insetBottom + dpToPx(24)
+        )
     }
 
     private fun setupBackHandling() {
@@ -251,14 +359,13 @@ class LauncherActivity : AppCompatActivity() {
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    if (activeFocusedSection != null) {
-                        dismissFocusedSection(returnToHome = true)
+                    if (currentMode != Mode.Home) {
+                        showHomeMode()
                         return
                     }
                     val firstVisible = mainLayoutManager.findFirstVisibleItemPosition()
                     if (firstVisible > 0) {
                         mainList.smoothScrollToPosition(0)
-                        waveAlphabetView.setHighlightedItem(WaveAlphabetView.RailItem.Favorites)
                         return
                     }
                     if (!roleHelper.isDefaultHomeLauncher()) {
@@ -275,27 +382,40 @@ class LauncherActivity : AppCompatActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 allApps = loaded
-                rebuildVisibleList()
+                val grouped = LinkedHashMap<String, MutableList<AppEntry>>()
+                for (app in allApps) {
+                    grouped.getOrPut(app.sectionKey) { mutableListOf() }.add(app)
+                }
+                appsBySection = grouped
+                waveAlphabetView.setSections(grouped.keys.toList())
+                refreshUiForCurrentMode()
             }
         }
     }
 
-    private fun rebuildVisibleList() {
-        val grouped = LinkedHashMap<String, MutableList<AppEntry>>()
-        for (app in allApps) {
-            grouped.getOrPut(app.sectionKey) { mutableListOf() }.add(app)
-        }
-        appsBySection = grouped
+    private fun refreshUiForCurrentMode() {
+        bindHomeFavorites()
+        when (val mode = currentMode) {
+            Mode.Home -> waveAlphabetView.setHighlightedItem(WaveAlphabetView.RailItem.Favorites)
+            is Mode.Section -> {
+                if (appsBySection.containsKey(mode.key)) {
+                    bindFocusedSection(mode.key)
+                } else {
+                    showHomeMode()
+                }
+            }
 
+            Mode.Settings -> bindSettingsSection()
+            Mode.Search -> bindSearchResults(searchInput.text?.toString().orEmpty())
+        }
+    }
+
+    private fun bindHomeFavorites() {
         val favoriteKeys = favoritesStore.getFavoriteKeys(allApps)
         val appsByKey = allApps.associateBy { it.componentKey }
         val favoriteApps = favoriteKeys.mapNotNull { appsByKey[it] }
 
         val items = mutableListOf<LauncherListItem>()
-        val positions = HashMap<WaveAlphabetView.RailItem, Int>()
-
-        // Top of list: Clock + Date + Favorites (☆)
-        positions[WaveAlphabetView.RailItem.Favorites] = 0
         items.add(LauncherListItem.ClockHeader(formatCurrentDate()))
         if (favoriteApps.isEmpty()) {
             items.add(LauncherListItem.HintRow(getString(R.string.favorites_empty_hint)))
@@ -310,113 +430,7 @@ class LauncherActivity : AppCompatActivity() {
                 )
             }
         }
-
-        // Middle of list: All apps grouped by section (#, A..Z)
-        var isFirstAppSection = true
-        for ((sectionKey, sectionApps) in grouped) {
-            val railItem = WaveAlphabetView.RailItem.Section(sectionKey)
-            positions[railItem] = items.size
-            items.add(
-                LauncherListItem.SectionHeader(
-                    title = sectionKey,
-                    railItem = railItem,
-                    extraTopSpace = isFirstAppSection
-                )
-            )
-            isFirstAppSection = false
-            for (app in sectionApps) {
-                items.add(
-                    LauncherListItem.AppRow(
-                        app = app,
-                        inFavoritesSection = false,
-                        railItem = railItem
-                    )
-                )
-            }
-        }
-
-        // Bottom of list: Settings (○)
-        val settingsRailItem = WaveAlphabetView.RailItem.Settings
-        positions[settingsRailItem] = items.size
-        items.add(
-            LauncherListItem.SectionHeader(
-                title = getString(R.string.section_settings),
-                railItem = settingsRailItem,
-                extraTopSpace = true
-            )
-        )
-
-        val isDefault = roleHelper.isDefaultHomeLauncher()
-        items.add(
-            LauncherListItem.SettingRow(
-                action = SettingAction.SET_DEFAULT,
-                title = getString(R.string.setting_set_default_title),
-                subtitle = getString(
-                    if (isDefault) {
-                        R.string.setting_set_default_subtitle_active
-                    } else {
-                        R.string.setting_set_default_subtitle_inactive
-                    }
-                ),
-                iconRes = R.drawable.ic_home
-            )
-        )
-        items.add(
-            LauncherListItem.SettingRow(
-                action = SettingAction.EXIT_TO_DEFAULT,
-                title = getString(R.string.setting_exit_default_title),
-                subtitle = getString(
-                    if (isDefault) {
-                        R.string.setting_exit_default_subtitle_active
-                    } else {
-                        R.string.setting_exit_default_subtitle_preview
-                    }
-                ),
-                iconRes = R.drawable.ic_exit
-            )
-        )
-        items.add(
-            LauncherListItem.SettingRow(
-                action = SettingAction.SYSTEM_SETTINGS,
-                title = getString(R.string.setting_system_settings_title),
-                subtitle = getString(R.string.setting_system_settings_subtitle),
-                iconRes = R.drawable.ic_settings
-            )
-        )
-
-        sectionPositions = positions
         mainAdapter.submitItems(items)
-        waveAlphabetView.setSections(grouped.keys.toList())
-
-        // Keep focused section refreshed if open (e.g. after toggling favorite).
-        activeFocusedSection?.let { openSection ->
-            if (grouped.containsKey(openSection)) {
-                bindFocusedSection(openSection)
-            } else {
-                dismissFocusedSection(returnToHome = false)
-            }
-        }
-    }
-
-    private fun showFocusedSection(sectionKey: String) {
-        activeFocusedSection = sectionKey
-        bindFocusedSection(sectionKey)
-
-        if (focusedSectionOverlay.visibility != View.VISIBLE) {
-            focusedSectionOverlay.visibility = View.VISIBLE
-            focusedSectionOverlay.animate().cancel()
-            focusedSectionOverlay.alpha = 0f
-            focusedSectionOverlay.animate()
-                .alpha(1f)
-                .setDuration(130L)
-                .start()
-        }
-        mainList.animate().cancel()
-        mainList.animate()
-            .alpha(0f)
-            .setDuration(110L)
-            .start()
-        animateDim(visible = true)
     }
 
     private fun bindFocusedSection(sectionKey: String) {
@@ -434,46 +448,186 @@ class LauncherActivity : AppCompatActivity() {
         )
     }
 
-    private fun hideFocusedSectionImmediate() {
-        activeFocusedSection = null
-        if (focusedSectionOverlay.visibility == View.VISIBLE) {
-            focusedSectionOverlay.animate().cancel()
-            focusedSectionOverlay.alpha = 0f
-            focusedSectionOverlay.visibility = View.GONE
-        }
-        mainList.animate().cancel()
-        mainList.alpha = 1f
+    private fun bindSettingsSection() {
+        focusedSectionTitle.text = getString(R.string.section_settings)
+        val isDefault = roleHelper.isDefaultHomeLauncher()
+        focusedAdapter.submitItems(
+            listOf(
+                LauncherListItem.SettingRow(
+                    action = SettingAction.SEARCH_APPS,
+                    title = getString(R.string.setting_search_apps_title),
+                    subtitle = getString(R.string.setting_search_apps_subtitle),
+                    iconRes = R.drawable.ic_search
+                ),
+                LauncherListItem.SettingRow(
+                    action = SettingAction.SET_DEFAULT,
+                    title = getString(R.string.setting_set_default_title),
+                    subtitle = getString(
+                        if (isDefault) {
+                            R.string.setting_set_default_subtitle_active
+                        } else {
+                            R.string.setting_set_default_subtitle_inactive
+                        }
+                    ),
+                    iconRes = R.drawable.ic_home
+                ),
+                LauncherListItem.SettingRow(
+                    action = SettingAction.EXIT_TO_DEFAULT,
+                    title = getString(R.string.setting_exit_default_title),
+                    subtitle = getString(
+                        if (isDefault) {
+                            R.string.setting_exit_default_subtitle_active
+                        } else {
+                            R.string.setting_exit_default_subtitle_preview
+                        }
+                    ),
+                    iconRes = R.drawable.ic_exit
+                ),
+                LauncherListItem.SettingRow(
+                    action = SettingAction.SYSTEM_SETTINGS,
+                    title = getString(R.string.setting_system_settings_title),
+                    subtitle = getString(R.string.setting_system_settings_subtitle),
+                    iconRes = R.drawable.ic_settings
+                )
+            )
+        )
     }
 
-    private fun dismissFocusedSection(returnToHome: Boolean) {
-        activeFocusedSection = null
-        if (focusedSectionOverlay.visibility == View.VISIBLE) {
-            focusedSectionOverlay.animate().cancel()
-            focusedSectionOverlay.animate()
-                .alpha(0f)
-                .setDuration(140L)
-                .withEndAction {
-                    focusedSectionOverlay.visibility = View.GONE
-                }
-                .start()
+    private fun bindSearchResults(query: String) {
+        val filtered = AppSearchFilter.filter(allApps, query)
+        if (filtered.isEmpty()) {
+            searchEmptyText.visibility = View.VISIBLE
+            searchAdapter.submitItems(emptyList())
+            return
         }
+        searchEmptyText.visibility = View.GONE
+        val items = mutableListOf<LauncherListItem>()
+        if (query.isBlank()) {
+            var lastSection: String? = null
+            for (app in filtered) {
+                val railItem = WaveAlphabetView.RailItem.Section(app.sectionKey)
+                if (app.sectionKey != lastSection) {
+                    items.add(
+                        LauncherListItem.SectionHeader(
+                            title = app.sectionKey,
+                            railItem = railItem,
+                            extraTopSpace = false
+                        )
+                    )
+                    lastSection = app.sectionKey
+                }
+                items.add(
+                    LauncherListItem.AppRow(
+                        app = app,
+                        inFavoritesSection = false,
+                        railItem = railItem
+                    )
+                )
+            }
+        } else {
+            for (app in filtered) {
+                items.add(
+                    LauncherListItem.AppRow(
+                        app = app,
+                        inFavoritesSection = false,
+                        railItem = WaveAlphabetView.RailItem.Section(app.sectionKey)
+                    )
+                )
+            }
+        }
+        searchAdapter.submitItems(items)
+    }
+
+    private fun showHomeMode(keepDim: Boolean = false) {
+        currentMode = Mode.Home
+        hideKeyboard()
+        fadeOutOverlay(focusedSectionOverlay)
+        fadeOutOverlay(searchOverlay)
+
         mainList.animate().cancel()
         mainList.animate()
             .alpha(1f)
             .setDuration(140L)
             .start()
-        animateDim(visible = false)
+        mainLayoutManager.scrollToPositionWithOffset(0, 0)
 
-        if (returnToHome) {
-            scrollMainListTo(WaveAlphabetView.RailItem.Favorites)
-            waveAlphabetView.setHighlightedItem(WaveAlphabetView.RailItem.Favorites)
+        waveAlphabetView.setHighlightedItem(WaveAlphabetView.RailItem.Favorites)
+        if (!keepDim) {
+            animateDim(visible = false)
         }
     }
 
-    private fun scrollMainListTo(railItem: WaveAlphabetView.RailItem) {
-        val pos = sectionPositions[railItem] ?: return
-        mainLayoutManager.scrollToPositionWithOffset(pos, 0)
-        waveAlphabetView.setHighlightedItem(railItem)
+    private fun showSectionMode(sectionKey: String) {
+        currentMode = Mode.Section(sectionKey)
+        hideKeyboard()
+        fadeOutOverlay(searchOverlay)
+        updateFocusedOverlayPadding()
+        bindFocusedSection(sectionKey)
+        showOverlay(focusedSectionOverlay)
+        hideMainList()
+        animateDim(visible = true)
+    }
+
+    private fun showSettingsMode() {
+        currentMode = Mode.Settings
+        hideKeyboard()
+        fadeOutOverlay(searchOverlay)
+        updateFocusedOverlayPadding()
+        bindSettingsSection()
+        showOverlay(focusedSectionOverlay)
+        hideMainList()
+        animateDim(visible = true)
+    }
+
+    private fun showSearchMode() {
+        currentMode = Mode.Search
+        fadeOutOverlay(focusedSectionOverlay)
+        searchInput.text?.clear()
+        bindSearchResults("")
+        showOverlay(searchOverlay)
+        hideMainList()
+        animateDim(visible = true)
+
+        searchInput.requestFocus()
+        searchInput.post {
+            val imm = getSystemService(InputMethodManager::class.java)
+            imm?.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun showOverlay(overlay: View) {
+        val wasVisible = overlay.visibility == View.VISIBLE
+        overlay.animate().cancel()
+        overlay.visibility = View.VISIBLE
+        if (!wasVisible) {
+            overlay.alpha = 0f
+        }
+        overlay.animate()
+            .alpha(1f)
+            .setDuration(140L)
+            .withEndAction(null)
+            .start()
+    }
+
+    private fun fadeOutOverlay(overlay: View) {
+        if (overlay.visibility == View.VISIBLE) {
+            overlay.animate().cancel()
+            overlay.animate()
+                .alpha(0f)
+                .setDuration(130L)
+                .withEndAction {
+                    overlay.visibility = View.GONE
+                }
+                .start()
+        }
+    }
+
+    private fun hideMainList() {
+        mainList.animate().cancel()
+        mainList.animate()
+            .alpha(0f)
+            .setDuration(110L)
+            .start()
     }
 
     private fun animateDim(visible: Boolean) {
@@ -485,7 +639,14 @@ class LauncherActivity : AppCompatActivity() {
             .start()
     }
 
+    private fun hideKeyboard() {
+        val imm = getSystemService(InputMethodManager::class.java)
+        imm?.hideSoftInputFromWindow(searchInput.windowToken, 0)
+        searchInput.clearFocus()
+    }
+
     private fun handleAppClick(app: AppEntry, iconView: View) {
+        hideKeyboard()
         val bounds = Rect()
         iconView.getGlobalVisibleRect(bounds)
         val launched = appRepository.launchApp(app, bounds)
@@ -497,8 +658,8 @@ class LauncherActivity : AppCompatActivity() {
             ).show()
             return
         }
-        if (activeFocusedSection != null) {
-            dismissFocusedSection(returnToHome = true)
+        if (currentMode != Mode.Home) {
+            showHomeMode()
         }
     }
 
@@ -529,7 +690,7 @@ class LauncherActivity : AppCompatActivity() {
             when (item.itemId) {
                 MENU_TOGGLE_FAVORITE -> {
                     val added = favoritesStore.toggleFavorite(app.componentKey, allApps)
-                    rebuildVisibleList()
+                    refreshUiForCurrentMode()
                     Toast.makeText(
                         this,
                         getString(
@@ -543,14 +704,14 @@ class LauncherActivity : AppCompatActivity() {
 
                 MENU_MOVE_UP -> {
                     if (favoritesStore.moveFavorite(app.componentKey, -1, allApps)) {
-                        rebuildVisibleList()
+                        refreshUiForCurrentMode()
                     }
                     true
                 }
 
                 MENU_MOVE_DOWN -> {
                     if (favoritesStore.moveFavorite(app.componentKey, 1, allApps)) {
-                        rebuildVisibleList()
+                        refreshUiForCurrentMode()
                     }
                     true
                 }
@@ -568,6 +729,7 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun handleSettingClick(action: SettingAction) {
         when (action) {
+            SettingAction.SEARCH_APPS -> showSearchMode()
             SettingAction.SET_DEFAULT -> requestDefaultLauncher()
             SettingAction.EXIT_TO_DEFAULT -> exitToSystemDefaultLauncher()
             SettingAction.SYSTEM_SETTINGS -> openSystemSettings()

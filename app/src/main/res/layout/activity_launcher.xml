@@ -13,7 +13,7 @@
         android:layout_height="match_parent"
         android:background="@color/launcher_scrim_rest" />
 
-    <!-- Animated darker dim layer shown while scrubbing the alphabet wave or viewing a letter -->
+    <!-- Animated darker dim layer shown during wave scrubbing, focused section, settings, or search -->
     <View
         android:id="@+id/activeDimOverlay"
         android:layout_width="match_parent"
@@ -21,7 +21,7 @@
         android:alpha="0"
         android:background="@color/launcher_scrim_active" />
 
-    <!-- Main unified list: Favorites on top, A-Z apps in middle, Settings at bottom -->
+    <!-- Default home list: ONLY Clock + Date + Favorites -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/mainList"
         android:layout_width="match_parent"
@@ -31,7 +31,7 @@
         android:paddingBottom="64dp"
         android:scrollbars="none" />
 
-    <!-- Focused letter view shown while scrubbing / selecting a letter on the wave rail -->
+    <!-- Focused overlay shown when scrubbing/selecting a letter (#, A-Z) or Settings (○) -->
     <LinearLayout
         android:id="@+id/focusedSectionOverlay"
         android:layout_width="match_parent"
@@ -41,6 +41,7 @@
         android:focusable="true"
         android:gravity="center_vertical"
         android:orientation="vertical"
+        android:paddingStart="0dp"
         android:paddingEnd="124dp"
         android:visibility="gone">
 
@@ -63,6 +64,95 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:overScrollMode="never"
+            android:scrollbars="none" />
+
+    </LinearLayout>
+
+    <!-- Search overlay shown when swiping up on Home or tapping Search All Apps -->
+    <LinearLayout
+        android:id="@+id/searchOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0"
+        android:clickable="true"
+        android:focusable="true"
+        android:orientation="vertical"
+        android:paddingStart="0dp"
+        android:paddingEnd="56dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginStart="24dp"
+            android:layout_marginTop="16dp"
+            android:layout_marginEnd="8dp"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_search_bar"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="16dp"
+            android:paddingEnd="8dp">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:alpha="0.85"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_search" />
+
+            <EditText
+                android:id="@+id/searchInput"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:background="@null"
+                android:hint="@string/search_hint"
+                android:imeOptions="actionSearch"
+                android:importantForAutofill="no"
+                android:inputType="textNoSuggestions"
+                android:maxLines="1"
+                android:textColor="@color/launcher_text_primary"
+                android:textColorHint="@color/launcher_text_muted"
+                android:textSize="16sp" />
+
+            <ImageButton
+                android:id="@+id/searchClearButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/search_clear_description"
+                android:padding="10dp"
+                android:src="@drawable/ic_close"
+                android:visibility="gone" />
+
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/searchEmptyText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="32dp"
+            android:paddingTop="16dp"
+            android:paddingEnd="24dp"
+            android:shadowColor="@color/launcher_text_shadow"
+            android:shadowDx="0"
+            android:shadowDy="1"
+            android:shadowRadius="4"
+            android:text="@string/search_no_results"
+            android:textColor="@color/launcher_text_muted"
+            android:textSize="15sp"
+            android:visibility="gone" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/searchList"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipToPadding="false"
+            android:overScrollMode="never"
+            android:paddingBottom="32dp"
             android:scrollbars="none" />
 
     </LinearLayout>
