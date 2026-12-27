@@ -7,7 +7,7 @@
     android:paddingStart="32dp"
     android:paddingTop="56dp"
     android:paddingEnd="56dp"
-    android:paddingBottom="40dp">
+    android:paddingBottom="36dp">
 
     <TextClock
         android:id="@+id/clockText"
@@ -44,6 +44,41 @@
             android:fontFeatureSettings="tnum"
             android:textColor="@color/amoled_text_secondary"
             android:textSize="15sp" />
+
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/weatherRow"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingTop="2dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="2dp">
+
+        <ImageView
+            android:id="@+id/weatherIcon"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_weather_cloud" />
+
+        <TextView
+            android:id="@+id/weatherText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:fontFamily="sans-serif"
+            android:fontFeatureSettings="tnum"
+            android:text="@string/weather_fallback_label"
+            android:textColor="@color/amoled_text_secondary"
+            android:textSize="14sp" />
 
     </LinearLayout>
 

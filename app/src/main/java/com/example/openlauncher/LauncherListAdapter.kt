@@ -24,7 +24,8 @@ enum class SettingAction {
 sealed class LauncherListItem {
     data class ClockHeader(
         val batteryPercent: Int,
-        val hasUnderClockWidget: Boolean = false
+        val hasUnderClockWidget: Boolean = false,
+        val weather: WeatherSnapshot? = null
     ) : LauncherListItem()
 
     data class UnderClockWidget(
@@ -58,6 +59,7 @@ class LauncherListAdapter(
     private val onAppLongClick: (AppEntry, Boolean, View) -> Unit,
     private val onSettingClick: (SettingAction) -> Unit,
     private val onClockClick: () -> Unit = {},
+    private val onWeatherClick: () -> Unit = {},
     private val onBindUnderClockWidget: (FrameLayout, BottomWidgetSelection) -> Unit = { _, _ -> }
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
@@ -134,6 +136,9 @@ class LauncherListAdapter(
         private val clockText: TextClock = view.findViewById(R.id.clockText)
         private val accentDot: View = view.findViewById(R.id.clockAccentDot)
         private val dateText: TextView = view.findViewById(R.id.dateText)
+        private val weatherRow: View = view.findViewById(R.id.weatherRow)
+        private val weatherIcon: ImageView = view.findViewById(R.id.weatherIcon)
+        private val weatherText: TextView = view.findViewById(R.id.weatherText)
         private val density = view.resources.displayMetrics.density
 
         fun bind(item: LauncherListItem.ClockHeader, config: AppearanceConfig) {
@@ -156,11 +161,22 @@ class LauncherListAdapter(
             }
             dateText.setTextColor(config.homeTextSecondary)
             dateText.text = "$dateStr  ·  ${item.batteryPercent}%"
+
+            val weather = item.weather
+            weatherIcon.setImageResource(weather?.iconRes() ?: R.drawable.ic_weather_cloud)
+            weatherIcon.setColorFilter(config.accentColor)
+            weatherText.setTextColor(config.homeTextSecondary)
+            weatherText.text = weather?.formattedSummary()
+                ?: itemView.context.getString(R.string.weather_fallback_label)
+
             val shadow = if (config.hasBackgroundImage) 0xB3000000.toInt() else Color.TRANSPARENT
             val radius = if (config.hasBackgroundImage) 6f else 0f
             clockText.setShadowLayer(radius, 0f, 2f, shadow)
             dateText.setShadowLayer(radius, 0f, 1.5f, shadow)
+            weatherText.setShadowLayer(radius, 0f, 1.5f, shadow)
+
             clockText.setOnClickListener { onClockClick() }
+            weatherRow.setOnClickListener { onWeatherClick() }
         }
     }
 

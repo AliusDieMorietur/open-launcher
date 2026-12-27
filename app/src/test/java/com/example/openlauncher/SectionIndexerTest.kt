@@ -49,4 +49,12 @@ class SectionIndexerTest {
         assertEquals(false, defaults.monochromeIcons)
         assertTrue(defaults.showAlphabet)
     }
+
+    @Test
+    fun weatherSnapshotFormatsTemperatureAndConditions() {
+        assertEquals("4°C · Clear", WeatherSnapshot(4, 0, 0L).formattedSummary())
+        assertEquals("12°C · Rain", WeatherSnapshot(12, 61, 0L).formattedSummary())
+        assertEquals("-3°C · Snow", WeatherSnapshot(-3, 73, 0L).formattedSummary())
+        assertEquals("18°C · Cloudy", WeatherSnapshot(18, 3, 0L).formattedSummary())
+    }
 }

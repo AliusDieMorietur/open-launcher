@@ -76,6 +76,7 @@ class LauncherActivity : AppCompatActivity() {
     private lateinit var appearanceStore: AppearanceStore
     private lateinit var backgroundImageStore: BackgroundImageStore
     private lateinit var bottomWidgetStore: BottomWidgetStore
+    private lateinit var weatherRepository: WeatherRepository
     private lateinit var appWidgetManager: AppWidgetManager
     private lateinit var appWidgetHost: AppWidgetHost
 
@@ -118,6 +119,8 @@ class LauncherActivity : AppCompatActivity() {
     private var appsBySection: Map<String, List<AppEntry>> = emptyMap()
     private var appearance: AppearanceConfig = AppearanceConfig()
     private var backgroundBitmap: Bitmap? = null
+    private var weatherSnapshot: WeatherSnapshot? = null
+    private var weatherFetchInFlight = false
     private var bottomWidgetSelection: BottomWidgetSelection = BottomWidgetSelection()
     private var underClockWidgetSelection: BottomWidgetSelection = BottomWidgetSelection()
     private var underClockWidgetView: View? = null
@@ -234,6 +237,8 @@ class LauncherActivity : AppCompatActivity() {
         appearanceStore = AppearanceStore(this)
         backgroundImageStore = BackgroundImageStore(this)
         bottomWidgetStore = BottomWidgetStore(this)
+        weatherRepository = WeatherRepository(this)
+        weatherSnapshot = weatherRepository.loadCached()
         appWidgetManager = AppWidgetManager.getInstance(this)
         appWidgetHost = AppWidgetHost(this, APPWIDGET_HOST_ID)
         appearance = appearanceStore.load().copy(
@@ -327,6 +332,7 @@ class LauncherActivity : AppCompatActivity() {
         rebuildUnderClockWidgetView()
         renderBottomWidget()
         loadBackgroundImageAsync()
+        refreshWeatherIfStale()
 
         focusedSectionOverlay.setOnClickListener {
             showHomeMode()
@@ -402,6 +408,7 @@ class LauncherActivity : AppCompatActivity() {
         if (allApps.isNotEmpty()) {
             refreshUiForCurrentMode()
         }
+        refreshWeatherIfStale()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -427,6 +434,7 @@ class LauncherActivity : AppCompatActivity() {
             onAppLongClick = ::handleAppLongClick,
             onSettingClick = ::handleSettingClick,
             onClockClick = ::openTimer,
+            onWeatherClick = ::openWeatherApp,
             onBindUnderClockWidget = ::bindUnderClockWidgetSlot
         )
         mainList.layoutManager = mainLayoutManager
@@ -716,7 +724,8 @@ class LauncherActivity : AppCompatActivity() {
         items.add(
             LauncherListItem.ClockHeader(
                 batteryPercent = getBatteryPercent(),
-                hasUnderClockWidget = hasClockWidget
+                hasUnderClockWidget = hasClockWidget,
+                weather = weatherSnapshot
             )
         )
         if (hasClockWidget) {
@@ -1830,6 +1839,73 @@ class LauncherActivity : AppCompatActivity() {
                 Toast.LENGTH_SHORT
             ).show()
         }
+    }
+
+    private fun refreshWeatherIfStale() {
+        if (weatherFetchInFlight || !weatherRepository.isStale(weatherSnapshot)) return
+        weatherFetchInFlight = true
+        backgroundExecutor.execute {
+            val fetched = weatherRepository.fetchCurrentWeather()
+            runOnUiThread {
+                weatherFetchInFlight = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (fetched != null) {
+                    weatherSnapshot = fetched
+                    if (allApps.isNotEmpty() && currentMode == Mode.Home) {
+                        bindHomeFavorites()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun openWeatherApp() {
+        val knownWeatherPackages = listOf(
+            "com.google.android.apps.weather",
+            "com.sec.android.daemonapp",
+            "com.miui.weather2",
+            "net.oneplus.weather",
+            "com.coloros.weather2",
+            "com.motorola.timeweatherwidget",
+            "com.huawei.android.totemweather",
+            "com.asus.weathertime"
+        )
+        for (pkg in knownWeatherPackages) {
+            val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
+            if (launchIntent != null) {
+                try {
+                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(launchIntent)
+                    return
+                } catch (_: Exception) {
+                    // Try next candidate.
+                }
+            }
+        }
+
+        val matchingApp = allApps.firstOrNull { app ->
+            app.packageName.contains("weather", ignoreCase = true) ||
+                app.label.contains("weather", ignoreCase = true) ||
+                app.label.contains("погод", ignoreCase = true)
+        }
+        if (matchingApp != null && appRepository.launchApp(matchingApp)) {
+            return
+        }
+
+        val fallbackIntents = listOf(
+            Intent(Intent.ACTION_VIEW, Uri.parse("dynact://velour/weather/ProxyActivity")),
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=weather"))
+        )
+        for (intent in fallbackIntents) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                return
+            } catch (_: Exception) {
+                // Try next fallback.
+            }
+        }
+        Toast.makeText(this, R.string.weather_app_unavailable, Toast.LENGTH_SHORT).show()
     }
 
     private fun openTimer() {

@@ -80,5 +80,7 @@
     <string name="toast_removed_favorite">Unpinned %1$s</string>
     <string name="toast_launch_failed">Unable to open %1$s</string>
     <string name="clock_timer_unavailable">No timer app available</string>
+    <string name="weather_fallback_label">Weather</string>
+    <string name="weather_app_unavailable">No weather app available</string>
     <string name="launcher_settings_unavailable">System launcher settings unavailable</string>
 </resources>
