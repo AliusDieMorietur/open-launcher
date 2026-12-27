@@ -2,6 +2,12 @@
 
 A minimalist, one-handed Android Home launcher inspired by Niagara Launcher, Nothing's monochrome clarity, and Material Design 3 — built in Kotlin with an **AMOLED Black + Mint** default palette.
 
+## Screenshots
+
+| Home | Letter Selection | Choose Favorites | Settings | Appearance |
+| :---: | :---: | :---: | :---: | :---: |
+| ![Home](docs/screenshots/01-home.png) | ![Letter selection](docs/screenshots/02-letter-mode.png) | ![Choose favorites](docs/screenshots/03-choose-favorites.png) | ![Settings bottom sheet](docs/screenshots/04-settings-sheet.png) | ![Appearance](docs/screenshots/05-appearance.png) |
+
 ## Features
 
 - **Favorites-first Home screen**: Displays only your clock, date, battery, live weather, optional widgets, and pinned favorite apps — keeping your home screen uncluttered.
