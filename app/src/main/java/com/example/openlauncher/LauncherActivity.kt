@@ -11,7 +11,8 @@ import android.os.UserHandle
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
-import android.view.Menu
+import android.view.HapticFeedbackConstants
+import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.MarginLayoutParams
@@ -19,17 +20,22 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.ImageButton
-import android.widget.PopupMenu
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -712,67 +718,121 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     private fun handleAppLongClick(app: AppEntry, inFavoritesSection: Boolean, anchor: View) {
-        val popup = PopupMenu(this, anchor)
-        val menu = popup.menu
-        val isFav = favoritesStore.isFavorite(app.componentKey, allApps)
+        hideKeyboard()
+        anchor.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
 
-        menu.add(
-            Menu.NONE,
-            MENU_TOGGLE_FAVORITE,
-            0,
-            if (isFav) R.string.menu_remove_favorite else R.string.menu_add_favorite
+        val dialog = BottomSheetDialog(this, R.style.Theme_OpenLauncher_BottomSheet)
+        val sheetView = LayoutInflater.from(this)
+            .inflate(R.layout.bottom_sheet_app_actions, null, false)
+
+        val container = sheetView.findViewById<View>(R.id.sheetContainer)
+        container.setPadding(
+            container.paddingLeft,
+            container.paddingTop,
+            container.paddingRight,
+            container.paddingBottom + insetBottom
         )
-        if (inFavoritesSection && isFav) {
+
+        val isFav = favoritesStore.isFavorite(app.componentKey, allApps)
+        sheetView.findViewById<ImageView>(R.id.sheetAppIcon).setImageDrawable(app.icon)
+        sheetView.findViewById<TextView>(R.id.sheetAppName).text = app.label
+        sheetView.findViewById<TextView>(R.id.sheetAppSubtitle).text = if (isFav) {
+            getString(R.string.sheet_subtitle_favorite)
+        } else {
+            app.packageName
+        }
+
+        val actionsContainer = sheetView.findViewById<LinearLayout>(R.id.sheetActionsContainer)
+
+        addSheetAction(
+            parent = actionsContainer,
+            iconRes = if (isFav) R.drawable.ic_star else R.drawable.ic_star_outline,
+            labelRes = if (isFav) R.string.menu_remove_favorite else R.string.menu_add_favorite
+        ) {
+            dialog.dismiss()
+            val added = favoritesStore.toggleFavorite(app.componentKey, allApps)
+            refreshUiForCurrentMode()
+            Toast.makeText(
+                this,
+                getString(
+                    if (added) R.string.toast_added_favorite else R.string.toast_removed_favorite,
+                    app.label
+                ),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        if (isFav) {
             val favKeys = favoritesStore.getFavoriteKeys(allApps)
             val idx = favKeys.indexOf(app.componentKey)
             if (idx > 0) {
-                menu.add(Menu.NONE, MENU_MOVE_UP, 1, R.string.menu_move_up)
-            }
-            if (idx in 0 until favKeys.lastIndex) {
-                menu.add(Menu.NONE, MENU_MOVE_DOWN, 2, R.string.menu_move_down)
-            }
-        }
-        menu.add(Menu.NONE, MENU_APP_INFO, 3, R.string.menu_app_info)
-
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                MENU_TOGGLE_FAVORITE -> {
-                    val added = favoritesStore.toggleFavorite(app.componentKey, allApps)
-                    refreshUiForCurrentMode()
-                    Toast.makeText(
-                        this,
-                        getString(
-                            if (added) R.string.toast_added_favorite else R.string.toast_removed_favorite,
-                            app.label
-                        ),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    true
-                }
-
-                MENU_MOVE_UP -> {
+                addSheetAction(
+                    parent = actionsContainer,
+                    iconRes = R.drawable.ic_arrow_up,
+                    labelRes = R.string.menu_move_up
+                ) {
+                    dialog.dismiss()
                     if (favoritesStore.moveFavorite(app.componentKey, -1, allApps)) {
                         refreshUiForCurrentMode()
                     }
-                    true
                 }
-
-                MENU_MOVE_DOWN -> {
+            }
+            if (idx in 0 until favKeys.lastIndex) {
+                addSheetAction(
+                    parent = actionsContainer,
+                    iconRes = R.drawable.ic_arrow_down,
+                    labelRes = R.string.menu_move_down
+                ) {
+                    dialog.dismiss()
                     if (favoritesStore.moveFavorite(app.componentKey, 1, allApps)) {
                         refreshUiForCurrentMode()
                     }
-                    true
                 }
-
-                MENU_APP_INFO -> {
-                    appRepository.openAppInfo(app)
-                    true
-                }
-
-                else -> false
             }
         }
-        popup.show()
+
+        addSheetAction(
+            parent = actionsContainer,
+            iconRes = R.drawable.ic_info,
+            labelRes = R.string.menu_app_info
+        ) {
+            dialog.dismiss()
+            appRepository.openAppInfo(app)
+        }
+
+        if (appRepository.isUninstallable(app)) {
+            addSheetAction(
+                parent = actionsContainer,
+                iconRes = R.drawable.ic_delete,
+                labelRes = R.string.menu_uninstall,
+                isDanger = true
+            ) {
+                dialog.dismiss()
+                appRepository.uninstallApp(app)
+            }
+        }
+
+        dialog.setContentView(sheetView)
+        dialog.show()
+    }
+
+    private fun addSheetAction(
+        parent: LinearLayout,
+        @DrawableRes iconRes: Int,
+        @StringRes labelRes: Int,
+        isDanger: Boolean = false,
+        onClick: () -> Unit
+    ) {
+        val row = LayoutInflater.from(this).inflate(R.layout.item_sheet_action, parent, false)
+        val icon = row.findViewById<ImageView>(R.id.sheetActionIcon)
+        val label = row.findViewById<TextView>(R.id.sheetActionLabel)
+        icon.setImageResource(iconRes)
+        label.setText(labelRes)
+        if (isDanger) {
+            label.setTextColor(ContextCompat.getColor(this, R.color.launcher_danger))
+        }
+        row.setOnClickListener { onClick() }
+        parent.addView(row)
     }
 
     private fun handleSettingClick(action: SettingAction) {
@@ -837,11 +897,4 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     private fun dpToPx(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
-
-    companion object {
-        private const val MENU_TOGGLE_FAVORITE = 1
-        private const val MENU_MOVE_UP = 2
-        private const val MENU_MOVE_DOWN = 3
-        private const val MENU_APP_INFO = 4
-    }
 }

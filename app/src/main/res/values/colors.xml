@@ -9,6 +9,10 @@
     <color name="launcher_on_accent">#FFFFFFFF</color>
     <color name="launcher_setting_badge">#38FFFFFF</color>
     <color name="launcher_ripple">#33FFFFFF</color>
+    <color name="launcher_sheet_surface">#F218181D</color>
+    <color name="launcher_sheet_handle">#55FFFFFF</color>
+    <color name="launcher_sheet_divider">#1FFFFFFF</color>
+    <color name="launcher_danger">#FFFF6B6B</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
 </resources>
