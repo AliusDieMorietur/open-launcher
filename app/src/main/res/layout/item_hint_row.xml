@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/hintText"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingStart="32dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="56dp"
+    android:paddingBottom="16dp"
+    android:shadowColor="@color/launcher_text_shadow"
+    android:shadowDx="0"
+    android:shadowDy="1"
+    android:shadowRadius="4"
+    android:textColor="@color/launcher_text_muted"
+    android:textSize="14sp" />

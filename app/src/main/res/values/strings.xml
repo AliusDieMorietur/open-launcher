@@ -1,11 +1,22 @@
 <resources>
     <string name="app_name">Open Launcher</string>
-    <string name="launcher_subtitle_default">Active as your default home launcher.</string>
-    <string name="launcher_subtitle_not_default">Preview mode — not set as your default launcher yet.</string>
-    <string name="launcher_current_default_format">Current default launcher: %1$s</string>
-    <string name="launcher_set_default">Set as Default Launcher</string>
-    <string name="launcher_exit_to_default">Exit to System Default</string>
-    <string name="launcher_exit_hint_default">Opens Android\'s Home app picker so you can switch back to the system launcher.</string>
-    <string name="launcher_exit_hint_preview">Returns immediately to your current default launcher.</string>
+    <string name="section_settings">Settings</string>
+    <string name="favorites_empty_hint">Long-press any app to pin it to Favorites</string>
+    <string name="setting_set_default_title">Set as Default Launcher</string>
+    <string name="setting_set_default_subtitle_inactive">Replace the system home screen</string>
+    <string name="setting_set_default_subtitle_active">Currently active as default home</string>
+    <string name="setting_exit_default_title">Exit to System Default</string>
+    <string name="setting_exit_default_subtitle_active">Open Android Home app picker to switch back</string>
+    <string name="setting_exit_default_subtitle_preview">Return immediately to your default launcher</string>
+    <string name="setting_system_settings_title">System Settings</string>
+    <string name="setting_system_settings_subtitle">Open Android device settings</string>
+    <string name="menu_add_favorite">Add to favorites</string>
+    <string name="menu_remove_favorite">Remove from favorites</string>
+    <string name="menu_move_up">Move up</string>
+    <string name="menu_move_down">Move down</string>
+    <string name="menu_app_info">App info</string>
+    <string name="toast_added_favorite">Added %1$s to favorites</string>
+    <string name="toast_removed_favorite">Removed %1$s from favorites</string>
+    <string name="toast_launch_failed">Unable to open %1$s</string>
     <string name="launcher_settings_unavailable">Unable to open system launcher settings on this device.</string>
 </resources>

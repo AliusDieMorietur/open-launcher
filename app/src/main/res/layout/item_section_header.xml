@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/sectionHeaderText"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:fontFamily="sans-serif-medium"
+    android:paddingStart="32dp"
+    android:paddingTop="24dp"
+    android:paddingEnd="56dp"
+    android:paddingBottom="8dp"
+    android:shadowColor="@color/launcher_text_shadow"
+    android:shadowDx="0"
+    android:shadowDy="1.5"
+    android:shadowRadius="6"
+    android:textColor="@color/launcher_text_primary"
+    android:textSize="20sp" />

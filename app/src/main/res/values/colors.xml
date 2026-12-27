@@ -1,12 +1,14 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="launcher_scrim">#73000000</color>
+    <color name="launcher_scrim_rest">#22000000</color>
+    <color name="launcher_scrim_active">#8A000000</color>
     <color name="launcher_text_primary">#FFFFFFFF</color>
-    <color name="launcher_text_secondary">#CCFFFFFF</color>
-    <color name="launcher_text_muted">#99FFFFFF</color>
-    <color name="launcher_accent">#FFFFFFFF</color>
-    <color name="launcher_on_accent">#FF121212</color>
-    <color name="launcher_outline">#66FFFFFF</color>
+    <color name="launcher_text_secondary">#D9FFFFFF</color>
+    <color name="launcher_text_muted">#A6FFFFFF</color>
+    <color name="launcher_text_shadow">#C0000000</color>
+    <color name="launcher_accent">#FFE05A5A</color>
+    <color name="launcher_on_accent">#FFFFFFFF</color>
+    <color name="launcher_setting_badge">#38FFFFFF</color>
+    <color name="launcher_ripple">#33FFFFFF</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
 </resources>
