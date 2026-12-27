@@ -119,9 +119,13 @@ class LauncherActivity : AppCompatActivity() {
     private var appearance: AppearanceConfig = AppearanceConfig()
     private var backgroundBitmap: Bitmap? = null
     private var bottomWidgetSelection: BottomWidgetSelection = BottomWidgetSelection()
+    private var underClockWidgetSelection: BottomWidgetSelection = BottomWidgetSelection()
+    private var underClockWidgetView: View? = null
+    private var activeWidgetPickerSlot: WidgetSlot = WidgetSlot.BOTTOM
     private var cachedInstalledWidgets: List<InstalledWidgetEntry> = emptyList()
     private var pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
     private var pendingWidgetInfo: AppWidgetProviderInfo? = null
+    private var pendingWidgetSlot: WidgetSlot = WidgetSlot.BOTTOM
     private var currentMode: Mode = Mode.Home
     private var roleRequestLaunchedAtMs: Long = 0L
 
@@ -178,11 +182,12 @@ class LauncherActivity : AppCompatActivity() {
     ) { result ->
         val widgetId = pendingWidgetId
         val info = pendingWidgetInfo
+        val slot = pendingWidgetSlot
         if (result.resultCode == RESULT_OK &&
             widgetId != AppWidgetManager.INVALID_APPWIDGET_ID &&
             info != null
         ) {
-            proceedAfterWidgetBound(widgetId, info)
+            proceedAfterWidgetBound(slot, widgetId, info)
         } else {
             cleanupPendingWidget()
         }
@@ -234,7 +239,8 @@ class LauncherActivity : AppCompatActivity() {
         appearance = appearanceStore.load().copy(
             hasBackgroundImage = backgroundImageStore.hasImage()
         )
-        bottomWidgetSelection = bottomWidgetStore.load()
+        bottomWidgetSelection = bottomWidgetStore.load(WidgetSlot.BOTTOM)
+        underClockWidgetSelection = bottomWidgetStore.load(WidgetSlot.UNDER_CLOCK)
 
         launcherRoot = findViewById(R.id.launcherRoot)
         homeBackgroundImage = findViewById(R.id.homeBackgroundImage)
@@ -294,10 +300,10 @@ class LauncherActivity : AppCompatActivity() {
         widgetPickerController = WidgetPickerController(
             overlayRoot = widgetPickerOverlay,
             onSelectBuiltIn = { type ->
-                selectBuiltInBottomWidget(type)
+                selectBuiltInWidget(activeWidgetPickerSlot, type)
             },
             onSelectAppWidget = { entry ->
-                startBindAppWidget(entry.providerInfo)
+                startBindAppWidget(activeWidgetPickerSlot, entry.providerInfo)
             },
             onClose = {
                 showHomeMode()
@@ -311,6 +317,7 @@ class LauncherActivity : AppCompatActivity() {
         applySystemBarInsets()
         setupBackHandling()
         applyAppearance(appearance)
+        rebuildUnderClockWidgetView()
         renderBottomWidget()
         loadBackgroundImageAsync()
 
@@ -371,11 +378,12 @@ class LauncherActivity : AppCompatActivity() {
         if (requestCode == REQUEST_CONFIGURE_WIDGET) {
             val widgetId = pendingWidgetId
             val info = pendingWidgetInfo
+            val slot = pendingWidgetSlot
             if (resultCode == RESULT_OK &&
                 widgetId != AppWidgetManager.INVALID_APPWIDGET_ID &&
                 info != null
             ) {
-                commitAppWidgetSelection(widgetId, info)
+                commitAppWidgetSelection(slot, widgetId, info)
             } else {
                 cleanupPendingWidget()
             }
@@ -411,7 +419,8 @@ class LauncherActivity : AppCompatActivity() {
             onAppClick = ::handleAppClick,
             onAppLongClick = ::handleAppLongClick,
             onSettingClick = ::handleSettingClick,
-            onClockClick = ::openTimer
+            onClockClick = ::openTimer,
+            onBindUnderClockWidget = ::bindUnderClockWidgetSlot
         )
         mainList.layoutManager = mainLayoutManager
         mainList.adapter = mainAdapter
@@ -683,7 +692,17 @@ class LauncherActivity : AppCompatActivity() {
         val favoriteApps = favoriteKeys.mapNotNull { appsByKey[it] }
 
         val items = mutableListOf<LauncherListItem>()
-        items.add(LauncherListItem.ClockHeader(getBatteryPercent()))
+        val hasClockWidget = underClockWidgetSelection.type != BottomWidgetType.NONE &&
+            underClockWidgetView != null
+        items.add(
+            LauncherListItem.ClockHeader(
+                batteryPercent = getBatteryPercent(),
+                hasUnderClockWidget = hasClockWidget
+            )
+        )
+        if (hasClockWidget) {
+            items.add(LauncherListItem.UnderClockWidget(underClockWidgetSelection))
+        }
         if (favoriteApps.isEmpty()) {
             items.add(LauncherListItem.HintRow(getString(R.string.favorites_empty_hint)))
         } else {
@@ -918,7 +937,8 @@ class LauncherActivity : AppCompatActivity() {
         updateSystemBars()
     }
 
-    private fun showWidgetPickerMode() {
+    private fun showWidgetPickerMode(slot: WidgetSlot) {
+        activeWidgetPickerSlot = slot
         currentMode = Mode.WidgetPicker
         hideKeyboard()
         favoritesPickerController.hideKeyboard()
@@ -929,7 +949,11 @@ class LauncherActivity : AppCompatActivity() {
         setBottomWidgetVisible(false)
         setLetterSearchFabVisible(false)
 
-        widgetPickerController.open(bottomWidgetSelection, cachedInstalledWidgets)
+        val titleRes = when (slot) {
+            WidgetSlot.UNDER_CLOCK -> R.string.widget_picker_title_clock
+            WidgetSlot.BOTTOM -> R.string.widget_picker_title
+        }
+        widgetPickerController.open(titleRes, selectionFor(slot), cachedInstalledWidgets)
         showOverlay(widgetPickerOverlay)
         hideMainList()
         animateDim(visible = false)
@@ -947,11 +971,23 @@ class LauncherActivity : AppCompatActivity() {
         }
     }
 
-    private fun selectBuiltInBottomWidget(type: BottomWidgetType) {
-        deleteExistingBoundWidgetIfNeeded(AppWidgetManager.INVALID_APPWIDGET_ID)
-        bottomWidgetSelection = BottomWidgetSelection(type = type)
-        bottomWidgetStore.save(bottomWidgetSelection)
-        renderBottomWidget()
+    private fun selectionFor(slot: WidgetSlot): BottomWidgetSelection = when (slot) {
+        WidgetSlot.BOTTOM -> bottomWidgetSelection
+        WidgetSlot.UNDER_CLOCK -> underClockWidgetSelection
+    }
+
+    private fun setSelectionFor(slot: WidgetSlot, selection: BottomWidgetSelection) {
+        when (slot) {
+            WidgetSlot.BOTTOM -> bottomWidgetSelection = selection
+            WidgetSlot.UNDER_CLOCK -> underClockWidgetSelection = selection
+        }
+        bottomWidgetStore.save(slot, selection)
+    }
+
+    private fun selectBuiltInWidget(slot: WidgetSlot, type: BottomWidgetType) {
+        deleteExistingBoundWidgetIfNeeded(slot, AppWidgetManager.INVALID_APPWIDGET_ID)
+        setSelectionFor(slot, BottomWidgetSelection(type = type))
+        refreshWidgetSlot(slot)
         Toast.makeText(
             this,
             if (type == BottomWidgetType.NONE) R.string.widget_toast_removed else R.string.widget_toast_applied,
@@ -960,11 +996,12 @@ class LauncherActivity : AppCompatActivity() {
         showHomeMode()
     }
 
-    private fun startBindAppWidget(info: AppWidgetProviderInfo) {
+    private fun startBindAppWidget(slot: WidgetSlot, info: AppWidgetProviderInfo) {
         cleanupPendingWidget()
         val newWidgetId = appWidgetHost.allocateAppWidgetId()
         pendingWidgetId = newWidgetId
         pendingWidgetInfo = info
+        pendingWidgetSlot = slot
 
         val bound = try {
             appWidgetManager.bindAppWidgetIdIfAllowed(newWidgetId, info.profile, info.provider, null)
@@ -973,7 +1010,7 @@ class LauncherActivity : AppCompatActivity() {
         }
 
         if (bound) {
-            proceedAfterWidgetBound(newWidgetId, info)
+            proceedAfterWidgetBound(slot, newWidgetId, info)
             return
         }
 
@@ -990,7 +1027,7 @@ class LauncherActivity : AppCompatActivity() {
         }
     }
 
-    private fun proceedAfterWidgetBound(widgetId: Int, info: AppWidgetProviderInfo) {
+    private fun proceedAfterWidgetBound(slot: WidgetSlot, widgetId: Int, info: AppWidgetProviderInfo) {
         val isConfigOptional =
             (info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL) != 0
         if (info.configure != null && !isConfigOptional) {
@@ -1007,22 +1044,34 @@ class LauncherActivity : AppCompatActivity() {
                 // If configure cannot launch, try showing the widget directly.
             }
         }
-        commitAppWidgetSelection(widgetId, info)
+        commitAppWidgetSelection(slot, widgetId, info)
     }
 
-    private fun commitAppWidgetSelection(widgetId: Int, info: AppWidgetProviderInfo) {
-        deleteExistingBoundWidgetIfNeeded(widgetId)
+    private fun commitAppWidgetSelection(slot: WidgetSlot, widgetId: Int, info: AppWidgetProviderInfo) {
+        deleteExistingBoundWidgetIfNeeded(slot, widgetId)
         pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
         pendingWidgetInfo = null
-        bottomWidgetSelection = BottomWidgetSelection(
-            type = BottomWidgetType.APP_WIDGET,
-            appWidgetId = widgetId,
-            providerKey = info.provider.flattenToString()
+        setSelectionFor(
+            slot,
+            BottomWidgetSelection(
+                type = BottomWidgetType.APP_WIDGET,
+                appWidgetId = widgetId,
+                providerKey = info.provider.flattenToString()
+            )
         )
-        bottomWidgetStore.save(bottomWidgetSelection)
-        renderBottomWidget()
+        refreshWidgetSlot(slot)
         Toast.makeText(this, R.string.widget_toast_applied, Toast.LENGTH_SHORT).show()
         showHomeMode()
+    }
+
+    private fun refreshWidgetSlot(slot: WidgetSlot) {
+        when (slot) {
+            WidgetSlot.BOTTOM -> renderBottomWidget()
+            WidgetSlot.UNDER_CLOCK -> {
+                rebuildUnderClockWidgetView()
+                bindHomeFavorites()
+            }
+        }
     }
 
     private fun cleanupPendingWidget() {
@@ -1038,8 +1087,8 @@ class LauncherActivity : AppCompatActivity() {
         }
     }
 
-    private fun deleteExistingBoundWidgetIfNeeded(keepId: Int) {
-        val oldId = bottomWidgetSelection.appWidgetId
+    private fun deleteExistingBoundWidgetIfNeeded(slot: WidgetSlot, keepId: Int) {
+        val oldId = selectionFor(slot).appWidgetId
         if (oldId != AppWidgetManager.INVALID_APPWIDGET_ID && oldId != keepId) {
             try {
                 appWidgetHost.deleteAppWidgetId(oldId)
@@ -1049,18 +1098,49 @@ class LauncherActivity : AppCompatActivity() {
         }
     }
 
+    private fun rebuildUnderClockWidgetView() {
+        (underClockWidgetView?.parent as? ViewGroup)?.removeView(underClockWidgetView)
+        underClockWidgetView = buildWidgetView(WidgetSlot.UNDER_CLOCK, underClockWidgetSelection)?.first
+    }
+
+    private fun bindUnderClockWidgetSlot(container: FrameLayout, selection: BottomWidgetSelection) {
+        val view = underClockWidgetView
+        if (selection.type == BottomWidgetType.NONE || view == null) {
+            container.removeAllViews()
+            return
+        }
+        if (view.parent === container) return
+        (view.parent as? ViewGroup)?.removeView(view)
+        container.removeAllViews()
+        container.addView(view)
+    }
+
     private fun renderBottomWidget() {
         bottomWidgetContainer.removeAllViews()
-        when (bottomWidgetSelection.type) {
-            BottomWidgetType.NONE -> {
-                extraWidgetListPaddingPx = 0
-                bottomWidgetContainer.background = null
-                bottomWidgetContainer.visibility = View.GONE
-            }
+        bottomWidgetContainer.background = null
+        bottomWidgetContainer.clipToOutline = false
+
+        val built = buildWidgetView(WidgetSlot.BOTTOM, bottomWidgetSelection)
+        if (built == null) {
+            extraWidgetListPaddingPx = 0
+            bottomWidgetContainer.visibility = View.GONE
+        } else {
+            val (view, heightPx) = built
+            extraWidgetListPaddingPx = heightPx + dpToPx(24)
+            bottomWidgetContainer.addView(view)
+        }
+        updateMainListPadding()
+        setBottomWidgetVisible(
+            currentMode == Mode.Home && bottomWidgetContainer.childCount > 0
+        )
+    }
+
+    private fun buildWidgetView(slot: WidgetSlot, selection: BottomWidgetSelection): Pair<View, Int>? {
+        return when (selection.type) {
+            BottomWidgetType.NONE -> null
 
             BottomWidgetType.SEARCH_BAR -> {
                 val pillHeight = dpToPx(52)
-                extraWidgetListPaddingPx = pillHeight + dpToPx(24)
                 val pill = LinearLayout(this).apply {
                     layoutParams = FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1078,7 +1158,7 @@ class LauncherActivity : AppCompatActivity() {
                     isFocusable = true
                     setOnClickListener { showSearchMode() }
                     setOnLongClickListener {
-                        showWidgetPickerMode()
+                        showWidgetPickerMode(slot)
                         true
                     }
                 }
@@ -1098,26 +1178,18 @@ class LauncherActivity : AppCompatActivity() {
                 }
                 pill.addView(icon)
                 pill.addView(label)
-
-                bottomWidgetContainer.background = null
-                bottomWidgetContainer.addView(pill)
+                pill to pillHeight
             }
 
             BottomWidgetType.APP_WIDGET -> {
-                val widgetId = bottomWidgetSelection.appWidgetId
+                val widgetId = selection.appWidgetId
                 val info = appWidgetManager.getAppWidgetInfo(widgetId)
                 if (info == null) {
-                    extraWidgetListPaddingPx = 0
-                    bottomWidgetSelection = BottomWidgetSelection(BottomWidgetType.NONE)
-                    bottomWidgetStore.save(bottomWidgetSelection)
-                    bottomWidgetContainer.visibility = View.GONE
-                    updateMainListPadding()
-                    return
+                    setSelectionFor(slot, BottomWidgetSelection(BottomWidgetType.NONE))
+                    return null
                 }
 
                 val targetHeightPx = info.minHeight.coerceIn(dpToPx(80), dpToPx(156))
-                extraWidgetListPaddingPx = targetHeightPx + dpToPx(24)
-
                 val hostView = appWidgetHost.createView(applicationContext, widgetId, info)
                 hostView.setAppWidget(widgetId, info)
                 hostView.layoutParams = FrameLayout.LayoutParams(
@@ -1132,16 +1204,9 @@ class LauncherActivity : AppCompatActivity() {
                 val widthDp = (availableWidthPx / density).coerceAtLeast(180f)
                 val heightDp = targetHeightPx / density
                 hostView.updateAppWidgetSize(Bundle(), listOf(SizeF(widthDp, heightDp)))
-
-                bottomWidgetContainer.background = null
-                bottomWidgetContainer.clipToOutline = false
-                bottomWidgetContainer.addView(hostView)
+                hostView to targetHeightPx
             }
         }
-        updateMainListPadding()
-        setBottomWidgetVisible(
-            currentMode == Mode.Home && bottomWidgetSelection.type != BottomWidgetType.NONE
-        )
     }
 
     private fun setBottomWidgetVisible(visible: Boolean) {
@@ -1231,7 +1296,11 @@ class LauncherActivity : AppCompatActivity() {
         searchAdapter.setAppearance(config)
         favoritesPickerController.applyAppearance(config)
         widgetPickerController.applyAppearance(config)
+        rebuildUnderClockWidgetView()
         renderBottomWidget()
+        if (allApps.isNotEmpty()) {
+            bindHomeFavorites()
+        }
     }
 
     private fun updateSystemBars() {
@@ -1538,10 +1607,19 @@ class LauncherActivity : AppCompatActivity() {
         addSheetAction(
             parent = actionsContainer,
             iconRes = R.drawable.ic_widgets,
+            labelRes = R.string.setting_clock_widget_title
+        ) {
+            dialog.dismiss()
+            showWidgetPickerMode(WidgetSlot.UNDER_CLOCK)
+        }
+
+        addSheetAction(
+            parent = actionsContainer,
+            iconRes = R.drawable.ic_widgets,
             labelRes = R.string.setting_bottom_widget_title
         ) {
             dialog.dismiss()
-            showWidgetPickerMode()
+            showWidgetPickerMode(WidgetSlot.BOTTOM)
         }
 
         addSheetAction(

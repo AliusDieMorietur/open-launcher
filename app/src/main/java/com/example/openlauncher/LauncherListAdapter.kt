@@ -5,6 +5,7 @@ import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextClock
 import android.widget.TextView
@@ -22,7 +23,12 @@ enum class SettingAction {
 
 sealed class LauncherListItem {
     data class ClockHeader(
-        val batteryPercent: Int
+        val batteryPercent: Int,
+        val hasUnderClockWidget: Boolean = false
+    ) : LauncherListItem()
+
+    data class UnderClockWidget(
+        val selection: BottomWidgetSelection
     ) : LauncherListItem()
 
     data class SectionHeader(
@@ -51,7 +57,8 @@ class LauncherListAdapter(
     private val onAppClick: (AppEntry, View) -> Unit,
     private val onAppLongClick: (AppEntry, Boolean, View) -> Unit,
     private val onSettingClick: (SettingAction) -> Unit,
-    private val onClockClick: () -> Unit = {}
+    private val onClockClick: () -> Unit = {},
+    private val onBindUnderClockWidget: (FrameLayout, BottomWidgetSelection) -> Unit = { _, _ -> }
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private var items: List<LauncherListItem> = emptyList()
@@ -73,6 +80,7 @@ class LauncherListAdapter(
 
     override fun getItemViewType(position: Int): Int = when (items[position]) {
         is LauncherListItem.ClockHeader -> TYPE_CLOCK
+        is LauncherListItem.UnderClockWidget -> TYPE_CLOCK_WIDGET
         is LauncherListItem.SectionHeader -> TYPE_SECTION
         is LauncherListItem.AppRow -> TYPE_APP
         is LauncherListItem.HintRow -> TYPE_HINT
@@ -84,6 +92,10 @@ class LauncherListAdapter(
         return when (viewType) {
             TYPE_CLOCK -> ClockViewHolder(
                 inflater.inflate(R.layout.item_clock_header, parent, false)
+            )
+
+            TYPE_CLOCK_WIDGET -> ClockWidgetViewHolder(
+                inflater.inflate(R.layout.item_clock_widget, parent, false)
             )
 
             TYPE_SECTION -> SectionViewHolder(
@@ -109,6 +121,7 @@ class LauncherListAdapter(
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val item = items[position]) {
             is LauncherListItem.ClockHeader -> (holder as ClockViewHolder).bind(item, appearance)
+            is LauncherListItem.UnderClockWidget -> (holder as ClockWidgetViewHolder).bind(item)
             is LauncherListItem.SectionHeader -> (holder as SectionViewHolder).bind(item, appearance)
             is LauncherListItem.AppRow -> (holder as AppViewHolder).bind(item, appearance)
             is LauncherListItem.HintRow -> (holder as HintViewHolder).bind(item, appearance)
@@ -117,14 +130,24 @@ class LauncherListAdapter(
     }
 
     private inner class ClockViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+        private val headerRoot: View = view.findViewById(R.id.clockHeaderRoot)
         private val clockText: TextClock = view.findViewById(R.id.clockText)
         private val accentDot: View = view.findViewById(R.id.clockAccentDot)
         private val dateText: TextView = view.findViewById(R.id.dateText)
+        private val density = view.resources.displayMetrics.density
 
         fun bind(item: LauncherListItem.ClockHeader, config: AppearanceConfig) {
             val now = Date()
             val locale = Locale.getDefault()
             val dateStr = SimpleDateFormat("EEE, d MMM", locale).format(now)
+
+            val bottomPad = ((if (item.hasUnderClockWidget) 16f else 36f) * density).toInt()
+            headerRoot.setPadding(
+                headerRoot.paddingLeft,
+                headerRoot.paddingTop,
+                headerRoot.paddingRight,
+                bottomPad
+            )
 
             clockText.setTextColor(config.homeTextPrimary)
             accentDot.background = GradientDrawable().apply {
@@ -138,6 +161,14 @@ class LauncherListAdapter(
             clockText.setShadowLayer(radius, 0f, 2f, shadow)
             dateText.setShadowLayer(radius, 0f, 1.5f, shadow)
             clockText.setOnClickListener { onClockClick() }
+        }
+    }
+
+    private inner class ClockWidgetViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+        private val slotContainer: FrameLayout = view.findViewById(R.id.clockWidgetSlot)
+
+        fun bind(item: LauncherListItem.UnderClockWidget) {
+            onBindUnderClockWidget(slotContainer, item.selection)
         }
     }
 
@@ -227,5 +258,6 @@ class LauncherListAdapter(
         private const val TYPE_APP = 2
         private const val TYPE_HINT = 3
         private const val TYPE_SETTING = 4
+        private const val TYPE_CLOCK_WIDGET = 5
     }
 }

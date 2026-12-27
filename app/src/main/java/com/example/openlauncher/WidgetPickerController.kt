@@ -110,7 +110,8 @@ class WidgetPickerController(
         adapter.setAppearance(config)
     }
 
-    fun open(selection: BottomWidgetSelection, widgets: List<InstalledWidgetEntry>) {
+    fun open(titleRes: Int, selection: BottomWidgetSelection, widgets: List<InstalledWidgetEntry>) {
+        titleText.setText(titleRes)
         currentSelection = selection
         installedWidgets = widgets
         searchInput.text?.clear()
