@@ -1,0 +1,12 @@
+<resources>
+    <style name="Theme.OpenLauncher" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/launcher_accent</item>
+        <item name="colorOnPrimary">@color/launcher_on_accent</item>
+        <item name="colorSecondary">@color/launcher_accent</item>
+        <item name="colorOnSecondary">@color/launcher_on_accent</item>
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@color/launcher_scrim</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>
