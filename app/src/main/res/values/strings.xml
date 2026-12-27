@@ -3,6 +3,7 @@
     <string name="section_settings">Settings</string>
     <string name="favorites_empty_hint">Swipe up to search or drag the right edge to find apps, then long-press to pin</string>
     <string name="search_hint">Search apps…</string>
+    <string name="search_button_description">Search apps</string>
     <string name="search_clear_description">Clear search</string>
     <string name="search_no_results">No apps found</string>
     <string name="setting_search_apps_title">Search All Apps</string>

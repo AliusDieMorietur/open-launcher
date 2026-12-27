@@ -14,6 +14,7 @@ import android.text.TextWatcher
 import android.view.Menu
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup.MarginLayoutParams
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -66,6 +67,7 @@ class LauncherActivity : AppCompatActivity() {
     private lateinit var searchAdapter: LauncherListAdapter
 
     private lateinit var waveAlphabetView: WaveAlphabetView
+    private lateinit var letterSearchFab: ImageButton
 
     private val backgroundExecutor = Executors.newSingleThreadExecutor()
     private var launcherAppsService: LauncherApps? = null
@@ -135,6 +137,7 @@ class LauncherActivity : AppCompatActivity() {
         searchEmptyText = findViewById(R.id.searchEmptyText)
         searchList = findViewById(R.id.searchList)
         waveAlphabetView = findViewById(R.id.waveAlphabetView)
+        letterSearchFab = findViewById(R.id.letterSearchFab)
 
         setupLists()
         setupSearchControls()
@@ -145,6 +148,9 @@ class LauncherActivity : AppCompatActivity() {
 
         focusedSectionOverlay.setOnClickListener {
             showHomeMode()
+        }
+        letterSearchFab.setOnClickListener {
+            showSearchMode()
         }
 
         launcherAppsService = getSystemService(LauncherApps::class.java)
@@ -306,6 +312,9 @@ class LauncherActivity : AppCompatActivity() {
         val root = findViewById<View>(R.id.launcherRoot)
         val baseMainBottom = mainList.paddingBottom
         val baseSearchListBottom = searchList.paddingBottom
+        val fabParams = letterSearchFab.layoutParams as MarginLayoutParams
+        val baseFabMarginEnd = fabParams.marginEnd
+        val baseFabMarginBottom = fabParams.bottomMargin
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
             val systemBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -340,6 +349,11 @@ class LauncherActivity : AppCompatActivity() {
                 insetRight,
                 insetBottom
             )
+            (letterSearchFab.layoutParams as MarginLayoutParams).apply {
+                marginEnd = baseFabMarginEnd + insetRight
+                bottomMargin = baseFabMarginBottom + insetBottom
+            }
+            letterSearchFab.requestLayout()
             WindowInsetsCompat.CONSUMED
         }
     }
@@ -543,6 +557,7 @@ class LauncherActivity : AppCompatActivity() {
         hideKeyboard()
         fadeOutOverlay(focusedSectionOverlay)
         fadeOutOverlay(searchOverlay)
+        setLetterSearchFabVisible(false)
 
         mainList.animate().cancel()
         mainList.animate()
@@ -564,6 +579,7 @@ class LauncherActivity : AppCompatActivity() {
         updateFocusedOverlayPadding()
         bindFocusedSection(sectionKey)
         showOverlay(focusedSectionOverlay)
+        setLetterSearchFabVisible(true)
         hideMainList()
         animateDim(visible = true)
     }
@@ -575,6 +591,7 @@ class LauncherActivity : AppCompatActivity() {
         updateFocusedOverlayPadding()
         bindSettingsSection()
         showOverlay(focusedSectionOverlay)
+        setLetterSearchFabVisible(false)
         hideMainList()
         animateDim(visible = true)
     }
@@ -582,6 +599,7 @@ class LauncherActivity : AppCompatActivity() {
     private fun showSearchMode() {
         currentMode = Mode.Search
         fadeOutOverlay(focusedSectionOverlay)
+        setLetterSearchFabVisible(false)
         searchInput.text?.clear()
         bindSearchResults("")
         showOverlay(searchOverlay)
@@ -592,6 +610,36 @@ class LauncherActivity : AppCompatActivity() {
         searchInput.post {
             val imm = getSystemService(InputMethodManager::class.java)
             imm?.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun setLetterSearchFabVisible(visible: Boolean) {
+        letterSearchFab.animate().cancel()
+        if (visible) {
+            val wasVisible = letterSearchFab.visibility == View.VISIBLE
+            letterSearchFab.visibility = View.VISIBLE
+            if (!wasVisible) {
+                letterSearchFab.alpha = 0f
+                letterSearchFab.scaleX = 0.7f
+                letterSearchFab.scaleY = 0.7f
+            }
+            letterSearchFab.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(150L)
+                .withEndAction(null)
+                .start()
+        } else if (letterSearchFab.visibility == View.VISIBLE) {
+            letterSearchFab.animate()
+                .alpha(0f)
+                .scaleX(0.7f)
+                .scaleY(0.7f)
+                .setDuration(120L)
+                .withEndAction {
+                    letterSearchFab.visibility = View.GONE
+                }
+                .start()
         }
     }
 
