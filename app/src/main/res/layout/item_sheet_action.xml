@@ -7,12 +7,12 @@
     android:clickable="true"
     android:focusable="true"
     android:gravity="center_vertical"
-    android:minHeight="56dp"
+    android:minHeight="52dp"
     android:orientation="horizontal"
     android:paddingStart="12dp"
-    android:paddingTop="10dp"
+    android:paddingTop="8dp"
     android:paddingEnd="16dp"
-    android:paddingBottom="10dp">
+    android:paddingBottom="8dp">
 
     <ImageView
         android:id="@+id/sheetActionIcon"
@@ -27,10 +27,10 @@
         android:id="@+id/sheetActionLabel"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="14dp"
+        android:layout_marginStart="12dp"
         android:layout_weight="1"
         android:fontFamily="sans-serif-medium"
         android:textColor="@color/launcher_text_primary"
-        android:textSize="15.5sp" />
+        android:textSize="15sp" />
 
 </LinearLayout>

@@ -1,6 +1,8 @@
 package com.example.openlauncher
 
 import android.annotation.SuppressLint
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -24,6 +26,12 @@ class FavoritesPickerAdapter(
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private val items = mutableListOf<PickerListItem>()
+    private var appearance: AppearanceConfig = AppearanceConfig()
+
+    fun setAppearance(config: AppearanceConfig) {
+        appearance = config
+        notifyDataSetChanged()
+    }
 
     fun submitItems(newItems: List<PickerListItem>) {
         items.clear()
@@ -69,17 +77,18 @@ class FavoritesPickerAdapter(
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val item = items[position]) {
-            is PickerListItem.Header -> (holder as HeaderViewHolder).bind(item.title)
-            is PickerListItem.FavoriteApp -> (holder as AppPickerViewHolder).bind(item.app, isFavorite = true)
-            is PickerListItem.OtherApp -> (holder as AppPickerViewHolder).bind(item.app, isFavorite = false)
+            is PickerListItem.Header -> (holder as HeaderViewHolder).bind(item.title, appearance)
+            is PickerListItem.FavoriteApp -> (holder as AppPickerViewHolder).bind(item.app, true, appearance)
+            is PickerListItem.OtherApp -> (holder as AppPickerViewHolder).bind(item.app, false, appearance)
         }
     }
 
     private class HeaderViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         private val headerText: TextView = view.findViewById(R.id.pickerHeaderText)
 
-        fun bind(title: String) {
+        fun bind(title: String, config: AppearanceConfig) {
             headerText.text = title
+            headerText.setTextColor(config.secondaryTextColor)
         }
     }
 
@@ -87,12 +96,23 @@ class FavoritesPickerAdapter(
         private val iconView: ImageView = view.findViewById(R.id.pickerAppIcon)
         private val labelView: TextView = view.findViewById(R.id.pickerAppLabel)
         private val checkBox: MaterialCheckBox = view.findViewById(R.id.pickerCheckBox)
+        private val density = view.resources.displayMetrics.density
 
         @SuppressLint("ClickableViewAccessibility")
-        fun bind(app: AppEntry, isFavorite: Boolean) {
-            iconView.setImageDrawable(app.icon)
+        fun bind(app: AppEntry, isFavorite: Boolean, config: AppearanceConfig) {
+            IconStyler.apply(iconView, app.icon, config)
             labelView.text = app.label
+            labelView.textSize = config.textSizeSp
+            labelView.setTextColor(config.primaryTextColor)
 
+            val checkStates = arrayOf(
+                intArrayOf(android.R.attr.state_checked),
+                intArrayOf()
+            )
+            checkBox.buttonTintList = ColorStateList(
+                checkStates,
+                intArrayOf(config.accentColor, config.secondaryTextColor)
+            )
             checkBox.setOnCheckedChangeListener(null)
             checkBox.isChecked = isFavorite
             checkBox.setOnClickListener {
@@ -100,7 +120,13 @@ class FavoritesPickerAdapter(
             }
 
             if (isFavorite) {
-                setBackgroundPreservingPadding(itemView, R.drawable.bg_floating_card)
+                val cardBg = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 16f * density
+                    setColor(config.surfaceColor)
+                    setStroke((1f * density).toInt(), config.borderColor)
+                }
+                setBackgroundDrawablePreservingPadding(itemView, cardBg)
                 // Whole favorite row drags to reorder; only the checkbox removes from favorites.
                 itemView.setOnClickListener(null)
                 itemView.isClickable = false
@@ -113,7 +139,7 @@ class FavoritesPickerAdapter(
                     }
                 }
             } else {
-                setBackgroundPreservingPadding(itemView, R.drawable.bg_launcher_row)
+                setBackgroundResourcePreservingPadding(itemView, R.drawable.bg_launcher_row)
                 itemView.setOnTouchListener(null)
                 itemView.isClickable = true
                 itemView.setOnClickListener {
@@ -122,7 +148,16 @@ class FavoritesPickerAdapter(
             }
         }
 
-        private fun setBackgroundPreservingPadding(view: View, drawableRes: Int) {
+        private fun setBackgroundDrawablePreservingPadding(view: View, drawable: GradientDrawable) {
+            val left = view.paddingLeft
+            val top = view.paddingTop
+            val right = view.paddingRight
+            val bottom = view.paddingBottom
+            view.background = drawable
+            view.setPadding(left, top, right, bottom)
+        }
+
+        private fun setBackgroundResourcePreservingPadding(view: View, drawableRes: Int) {
             val left = view.paddingLeft
             val top = view.paddingTop
             val right = view.paddingRight

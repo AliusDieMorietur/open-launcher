@@ -5,10 +5,8 @@
     android:layout_height="wrap_content"
     android:fontFamily="sans-serif-medium"
     android:paddingStart="24dp"
-    android:paddingTop="18dp"
+    android:paddingTop="20dp"
     android:paddingEnd="24dp"
     android:paddingBottom="8dp"
     android:textColor="@color/launcher_text_muted"
-    android:textSize="13sp"
-    android:textAllCaps="true"
-    android:letterSpacing="0.06" />
+    android:textSize="13sp" />

@@ -1,37 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/clockHeaderRoot"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:paddingStart="32dp"
-    android:paddingTop="88dp"
+    android:paddingTop="56dp"
     android:paddingEnd="56dp"
-    android:paddingBottom="22dp">
+    android:paddingBottom="40dp">
 
     <TextClock
         android:id="@+id/clockText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:fontFamily="sans-serif-light"
-        android:letterSpacing="-0.02"
-        android:shadowColor="@color/launcher_text_shadow"
-        android:shadowDx="0"
-        android:shadowDy="2"
-        android:shadowRadius="8"
-        android:textColor="@color/launcher_text_primary"
-        android:textSize="48sp" />
+        android:fontFamily="sans-serif-thin"
+        android:fontFeatureSettings="tnum"
+        android:includeFontPadding="false"
+        android:letterSpacing="-0.03"
+        android:textColor="@color/amoled_text_primary"
+        android:textSize="64sp" />
 
-    <TextView
-        android:id="@+id/dateText"
+    <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:fontFamily="sans-serif"
-        android:shadowColor="@color/launcher_text_shadow"
-        android:shadowDx="0"
-        android:shadowDy="1.5"
-        android:shadowRadius="6"
-        android:textColor="@color/launcher_text_secondary"
-        android:textSize="16sp" />
+        android:layout_marginTop="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <View
+            android:id="@+id/clockAccentDot"
+            android:layout_width="8dp"
+            android:layout_height="8dp"
+            android:layout_marginEnd="10dp" />
+
+        <TextView
+            android:id="@+id/dateText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif"
+            android:fontFeatureSettings="tnum"
+            android:textColor="@color/amoled_text_secondary"
+            android:textSize="15sp" />
+
+    </LinearLayout>
 
 </LinearLayout>

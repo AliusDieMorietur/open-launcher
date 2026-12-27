@@ -1,5 +1,7 @@
 package com.example.openlauncher
 
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.HapticFeedbackConstants
@@ -20,6 +22,7 @@ class FavoritesPickerController(
     private val onCancel: () -> Unit
 ) {
 
+    private val titleText: TextView = overlayRoot.findViewById(R.id.pickerTitleText)
     private val searchInput: EditText = overlayRoot.findViewById(R.id.pickerSearchInput)
     private val searchClear: ImageButton = overlayRoot.findViewById(R.id.pickerSearchClear)
     private val emptyText: TextView = overlayRoot.findViewById(R.id.pickerEmptyText)
@@ -30,7 +33,9 @@ class FavoritesPickerController(
 
     private val baseBottomBarPadding = bottomBar.paddingBottom
     private val baseRecyclerBottomPadding = recyclerView.paddingBottom
+    private val density = overlayRoot.resources.displayMetrics.density
 
+    private var appearance: AppearanceConfig = AppearanceConfig()
     private var allApps: List<AppEntry> = emptyList()
     private val draftFavorites = mutableListOf<String>()
 
@@ -85,9 +90,15 @@ class FavoritesPickerController(
             override fun onSelectedChanged(viewHolder: RecyclerView.ViewHolder?, actionState: Int) {
                 super.onSelectedChanged(viewHolder, actionState)
                 if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
-                    setBackgroundPreservingPadding(viewHolder.itemView, R.drawable.bg_drag_active)
+                    val dragBg = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = 16f * density
+                        setColor(appearance.elevatedColor)
+                        setStroke((1f * density).toInt(), appearance.accentColor)
+                    }
+                    setBackgroundDrawablePreservingPadding(viewHolder.itemView, dragBg)
                     viewHolder.itemView.animate().scaleX(1.01f).scaleY(1.01f).setDuration(100L).start()
-                    viewHolder.itemView.elevation = 6f * overlayRoot.resources.displayMetrics.density
+                    viewHolder.itemView.elevation = 6f * density
                 }
             }
 
@@ -96,12 +107,17 @@ class FavoritesPickerController(
                 viewHolder: RecyclerView.ViewHolder
             ) {
                 super.clearView(recyclerView, viewHolder)
-                val restingBg = if (adapter.isDraggable(viewHolder.bindingAdapterPosition)) {
-                    R.drawable.bg_floating_card
+                if (adapter.isDraggable(viewHolder.bindingAdapterPosition)) {
+                    val restingBg = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = 16f * density
+                        setColor(appearance.surfaceColor)
+                        setStroke((1f * density).toInt(), appearance.borderColor)
+                    }
+                    setBackgroundDrawablePreservingPadding(viewHolder.itemView, restingBg)
                 } else {
-                    R.drawable.bg_launcher_row
+                    setBackgroundPreservingPadding(viewHolder.itemView, R.drawable.bg_launcher_row)
                 }
-                setBackgroundPreservingPadding(viewHolder.itemView, restingBg)
                 viewHolder.itemView.animate().scaleX(1f).scaleY(1f).setDuration(100L).start()
                 viewHolder.itemView.elevation = 0f
             }
@@ -139,6 +155,21 @@ class FavoritesPickerController(
             hideKeyboard()
             onApply(draftFavorites.toList())
         }
+    }
+
+    fun applyAppearance(config: AppearanceConfig) {
+        appearance = config
+        overlayRoot.setBackgroundColor(config.backgroundColor)
+        titleText.setTextColor(config.primaryTextColor)
+        searchInput.setTextColor(config.primaryTextColor)
+        searchInput.setHintTextColor(config.disabledTextColor)
+        emptyText.setTextColor(config.secondaryTextColor)
+
+        applyButton.backgroundTintList = ColorStateList.valueOf(config.accentColor)
+        applyButton.setTextColor(config.onAccentColor)
+        cancelButton.setTextColor(config.secondaryTextColor)
+
+        adapter.setAppearance(config)
     }
 
     fun open(installedApps: List<AppEntry>, currentFavoriteKeys: List<String>) {
@@ -226,6 +257,15 @@ class FavoritesPickerController(
 
         emptyText.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
         adapter.submitItems(rows)
+    }
+
+    private fun setBackgroundDrawablePreservingPadding(view: View, drawable: GradientDrawable) {
+        val left = view.paddingLeft
+        val top = view.paddingTop
+        val right = view.paddingRight
+        val bottom = view.paddingBottom
+        view.background = drawable
+        view.setPadding(left, top, right, bottom)
     }
 
     private fun setBackgroundPreservingPadding(view: View, drawableRes: Int) {

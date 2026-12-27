@@ -1,12 +1,17 @@
 package com.example.openlauncher
 
+import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.TextClock
 import android.widget.TextView
 import androidx.annotation.DrawableRes
 import androidx.recyclerview.widget.RecyclerView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 enum class SettingAction {
     SEARCH_APPS,
@@ -15,7 +20,10 @@ enum class SettingAction {
 }
 
 sealed class LauncherListItem {
-    data class ClockHeader(val dateText: String) : LauncherListItem()
+    data class ClockHeader(
+        val batteryPercent: Int
+    ) : LauncherListItem()
+
     data class SectionHeader(
         val title: String,
         val railItem: WaveAlphabetView.RailItem,
@@ -45,6 +53,12 @@ class LauncherListAdapter(
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private var items: List<LauncherListItem> = emptyList()
+    private var appearance: AppearanceConfig = AppearanceConfig()
+
+    fun setAppearance(config: AppearanceConfig) {
+        appearance = config
+        notifyDataSetChanged()
+    }
 
     fun submitItems(newItems: List<LauncherListItem>) {
         items = newItems
@@ -92,19 +106,31 @@ class LauncherListAdapter(
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val item = items[position]) {
-            is LauncherListItem.ClockHeader -> (holder as ClockViewHolder).bind(item)
-            is LauncherListItem.SectionHeader -> (holder as SectionViewHolder).bind(item)
-            is LauncherListItem.AppRow -> (holder as AppViewHolder).bind(item)
-            is LauncherListItem.HintRow -> (holder as HintViewHolder).bind(item)
-            is LauncherListItem.SettingRow -> (holder as SettingViewHolder).bind(item)
+            is LauncherListItem.ClockHeader -> (holder as ClockViewHolder).bind(item, appearance)
+            is LauncherListItem.SectionHeader -> (holder as SectionViewHolder).bind(item, appearance)
+            is LauncherListItem.AppRow -> (holder as AppViewHolder).bind(item, appearance)
+            is LauncherListItem.HintRow -> (holder as HintViewHolder).bind(item, appearance)
+            is LauncherListItem.SettingRow -> (holder as SettingViewHolder).bind(item, appearance)
         }
     }
 
     private class ClockViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+        private val clockText: TextClock = view.findViewById(R.id.clockText)
+        private val accentDot: View = view.findViewById(R.id.clockAccentDot)
         private val dateText: TextView = view.findViewById(R.id.dateText)
 
-        fun bind(item: LauncherListItem.ClockHeader) {
-            dateText.text = item.dateText
+        fun bind(item: LauncherListItem.ClockHeader, config: AppearanceConfig) {
+            val now = Date()
+            val locale = Locale.getDefault()
+            val dateStr = SimpleDateFormat("EEE, d MMM", locale).format(now)
+
+            clockText.setTextColor(config.primaryTextColor)
+            accentDot.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(config.accentColor)
+            }
+            dateText.setTextColor(config.secondaryTextColor)
+            dateText.text = "$dateStr  ·  ${item.batteryPercent}%"
         }
     }
 
@@ -112,9 +138,10 @@ class LauncherListAdapter(
         private val titleText: TextView = view.findViewById(R.id.sectionHeaderText)
         private val density = view.resources.displayMetrics.density
 
-        fun bind(item: LauncherListItem.SectionHeader) {
+        fun bind(item: LauncherListItem.SectionHeader, config: AppearanceConfig) {
             titleText.text = item.title
-            val topPad = ((if (item.extraTopSpace) 44f else 22f) * density).toInt()
+            titleText.setTextColor(config.accentColor)
+            val topPad = ((if (item.extraTopSpace) 40f else 24f) * density).toInt()
             titleText.setPadding(
                 titleText.paddingLeft,
                 topPad,
@@ -128,9 +155,11 @@ class LauncherListAdapter(
         private val iconView: ImageView = view.findViewById(R.id.appIcon)
         private val labelView: TextView = view.findViewById(R.id.appLabel)
 
-        fun bind(item: LauncherListItem.AppRow) {
-            iconView.setImageDrawable(item.app.icon)
+        fun bind(item: LauncherListItem.AppRow, config: AppearanceConfig) {
+            IconStyler.apply(iconView, item.app.icon, config)
             labelView.text = item.app.label
+            labelView.textSize = config.textSizeSp
+            labelView.setTextColor(config.primaryTextColor)
             itemView.setOnClickListener { onAppClick(item.app, iconView) }
             itemView.setOnLongClickListener {
                 onAppLongClick(item.app, item.inFavoritesSection, itemView)
@@ -142,8 +171,9 @@ class LauncherListAdapter(
     private class HintViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         private val hintText: TextView = view.findViewById(R.id.hintText)
 
-        fun bind(item: LauncherListItem.HintRow) {
+        fun bind(item: LauncherListItem.HintRow, config: AppearanceConfig) {
             hintText.text = item.text
+            hintText.setTextColor(config.disabledTextColor)
         }
     }
 
@@ -151,11 +181,32 @@ class LauncherListAdapter(
         private val iconView: ImageView = view.findViewById(R.id.settingIcon)
         private val titleView: TextView = view.findViewById(R.id.settingTitle)
         private val subtitleView: TextView = view.findViewById(R.id.settingSubtitle)
+        private val density = view.resources.displayMetrics.density
 
-        fun bind(item: LauncherListItem.SettingRow) {
+        fun bind(item: LauncherListItem.SettingRow, config: AppearanceConfig) {
+            val left = itemView.paddingLeft
+            val top = itemView.paddingTop
+            val right = itemView.paddingRight
+            val bottom = itemView.paddingBottom
+            itemView.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 16f * density
+                setColor(config.surfaceColor)
+                setStroke((1f * density).toInt(), config.borderColor)
+            }
+            itemView.setPadding(left, top, right, bottom)
+
+            iconView.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(config.elevatedColor)
+            }
             iconView.setImageResource(item.iconRes)
+            iconView.setColorFilter(config.primaryTextColor)
+
             titleView.text = item.title
+            titleView.setTextColor(config.primaryTextColor)
             subtitleView.text = item.subtitle
+            subtitleView.setTextColor(config.secondaryTextColor)
             itemView.setOnClickListener { onSettingClick(item.action) }
         }
     }

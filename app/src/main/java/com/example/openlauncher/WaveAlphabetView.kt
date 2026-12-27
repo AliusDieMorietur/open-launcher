@@ -13,7 +13,7 @@ import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
-import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import androidx.core.content.ContextCompat
 import kotlin.math.abs
 import kotlin.math.cos
@@ -68,38 +68,38 @@ class WaveAlphabetView @JvmOverloads constructor(
     private val starInnerRadiusPx = 2.8f * density
     private val settingsCircleRadiusPx = 4.2f * density
 
+    private var idleLetterColor = 0xFFA3A3A3.toInt()
+    private var activeLetterColor = AccentPalette.MINT
+
     private val letterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        textSize = spToPx(13.5f)
+        color = idleLetterColor
+        textSize = spToPx(13f)
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        setShadowLayer(4f * density, 0f, 1.5f * density, 0xCC000000.toInt())
     }
 
     private val symbolStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
+        color = idleLetterColor
         style = Paint.Style.STROKE
         strokeWidth = 1.4f * density
         strokeJoin = Paint.Join.ROUND
         strokeCap = Paint.Cap.ROUND
-        setShadowLayer(4f * density, 0f, 1.5f * density, 0xCC000000.toInt())
     }
 
     private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.launcher_accent)
+        color = AccentPalette.MINT
         style = Paint.Style.FILL
-        setShadowLayer(10f * density, 0f, 3f * density, 0x8810002B.toInt())
     }
 
     private val bubbleTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
+        color = Color.BLACK
         textSize = spToPx(24f)
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
 
     private val bubbleSymbolPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
+        color = Color.BLACK
         style = Paint.Style.STROKE
         strokeWidth = 2.2f * density
         strokeJoin = Paint.Join.ROUND
@@ -107,6 +107,15 @@ class WaveAlphabetView @JvmOverloads constructor(
     }
 
     private val starPath = Path()
+
+    fun applyAppearance(config: AppearanceConfig) {
+        idleLetterColor = config.secondaryTextColor
+        activeLetterColor = config.accentColor
+        bubblePaint.color = config.accentColor
+        bubbleTextPaint.color = config.onAccentColor
+        bubbleSymbolPaint.color = config.onAccentColor
+        invalidate()
+    }
 
     fun setSections(sectionKeys: List<String>) {
         val list = ArrayList<RailItem>(sectionKeys.size + 2)
@@ -183,10 +192,11 @@ class WaveAlphabetView @JvmOverloads constructor(
             val cx = restX - maxWaveOffsetPx * bell * waveProgress
             val scale = 1f + 0.22f * bell * waveProgress
             val isHighlighted = (!isScrubbing && i == highlightedIndex) || (isScrubbing && i == selectedIndex)
+            val glyphColor = if (isHighlighted) activeLetterColor else idleLetterColor
             val alpha = when {
                 isHighlighted -> 255
-                waveProgress > 0.01f -> (210 + 45 * bell).toInt().coerceIn(0, 255)
-                else -> 225
+                waveProgress > 0.01f -> (190 + 65 * bell).toInt().coerceIn(0, 255)
+                else -> 235
             }
 
             canvas.save()
@@ -195,16 +205,19 @@ class WaveAlphabetView @JvmOverloads constructor(
 
             when (item) {
                 RailItem.Favorites -> {
+                    symbolStrokePaint.color = glyphColor
                     symbolStrokePaint.alpha = alpha
                     drawStar(canvas, starOuterRadiusPx, starInnerRadiusPx, symbolStrokePaint)
                 }
 
                 RailItem.Settings -> {
+                    symbolStrokePaint.color = glyphColor
                     symbolStrokePaint.alpha = alpha
                     canvas.drawCircle(0f, 0f, settingsCircleRadiusPx, symbolStrokePaint)
                 }
 
                 is RailItem.Section -> {
+                    letterPaint.color = glyphColor
                     letterPaint.alpha = alpha
                     val baseline = -(letterPaint.descent() + letterPaint.ascent()) * 0.5f
                     canvas.drawText(item.label, 0f, baseline, letterPaint)
@@ -334,11 +347,13 @@ class WaveAlphabetView @JvmOverloads constructor(
         }
     }
 
+    private val easeOutCurve = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+
     private fun animateWaveTo(target: Float, durationMs: Long) {
         waveAnimator?.cancel()
         waveAnimator = ValueAnimator.ofFloat(waveProgress, target).apply {
             duration = durationMs
-            interpolator = DecelerateInterpolator(2f)
+            interpolator = easeOutCurve
             addUpdateListener { anim ->
                 waveProgress = anim.animatedValue as Float
                 invalidate()

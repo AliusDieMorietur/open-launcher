@@ -1,35 +1,38 @@
 <resources>
-    <!-- Violet / Amethyst Palette -->
-    <color name="dark_amethyst">#FF10002B</color>
-    <color name="dark_amethyst_2">#FF240046</color>
-    <color name="indigo_ink">#FF3C096C</color>
-    <color name="indigo_velvet">#FF5A189A</color>
-    <color name="royal_violet">#FF7B2CBF</color>
-    <color name="lavender_purple">#FF9D4EDD</color>
-    <color name="mauve_magic">#FFC77DFF</color>
-    <color name="mauve">#FFE0AAFF</color>
+    <!-- Open Launcher — AMOLED Black Palette -->
+    <color name="amoled_background">#FF000000</color>
+    <color name="amoled_surface">#FF141414</color>
+    <color name="amoled_elevated">#FF242424</color>
+    <color name="amoled_border">#FF333333</color>
+    <color name="amoled_text_primary">#FFF5F5F5</color>
+    <color name="amoled_text_secondary">#FFA3A3A3</color>
+    <color name="amoled_disabled">#FF666666</color>
+    <color name="amoled_mint">#FF80E8C0</color>
+    <color name="amoled_error">#FFFF8585</color>
 
-    <!-- Semantic Launcher Colors -->
-    <color name="launcher_scrim_rest">#2410002B</color>
-    <color name="launcher_scrim_active">#A610002B</color>
-    <color name="launcher_text_primary">#FFFFFFFF</color>
-    <color name="launcher_text_secondary">#E6E0AAFF</color>
-    <color name="launcher_text_muted">#B8E0AAFF</color>
-    <color name="launcher_text_shadow">#CC10002B</color>
-    <color name="launcher_accent">@color/royal_violet</color>
-    <color name="launcher_accent_light">@color/lavender_purple</color>
-    <color name="launcher_accent_soft">@color/mauve_magic</color>
-    <color name="launcher_on_accent">#FFFFFFFF</color>
-    <color name="launcher_setting_badge">#B33C096C</color>
-    <color name="launcher_ripple">#449D4EDD</color>
-    <color name="launcher_sheet_surface">@color/dark_amethyst</color>
-    <color name="launcher_sheet_surface_elevated">@color/dark_amethyst_2</color>
-    <color name="launcher_sheet_handle">#88C77DFF</color>
-    <color name="launcher_sheet_divider">#555A189A</color>
-    <color name="launcher_search_bar_bg">#CC240046</color>
-    <color name="launcher_search_bar_stroke">#887B2CBF</color>
-    <color name="launcher_drag_active">#CC3C096C</color>
-    <color name="launcher_danger">@color/mauve_magic</color>
+    <!-- Semantic Tokens -->
+    <color name="launcher_scrim_active">#D9000000</color>
+    <color name="launcher_text_primary">@color/amoled_text_primary</color>
+    <color name="launcher_text_secondary">@color/amoled_text_secondary</color>
+    <color name="launcher_text_muted">@color/amoled_text_secondary</color>
+    <color name="launcher_text_disabled">@color/amoled_disabled</color>
+    <color name="launcher_text_shadow">#00000000</color>
+
+    <color name="launcher_accent">@color/amoled_mint</color>
+    <color name="launcher_accent_soft">@color/amoled_mint</color>
+    <color name="launcher_on_accent">@color/amoled_background</color>
+
+    <color name="launcher_sheet_surface">@color/amoled_surface</color>
+    <color name="launcher_card_surface">@color/amoled_surface</color>
+    <color name="launcher_dock_surface">#F2141414</color>
+    <color name="launcher_setting_badge">@color/amoled_elevated</color>
+    <color name="launcher_ripple">#2680E8C0</color>
+    <color name="launcher_sheet_handle">#FF444444</color>
+    <color name="launcher_hairline">@color/amoled_border</color>
+    <color name="launcher_hairline_strong">@color/amoled_border</color>
+    <color name="launcher_search_bar_bg">@color/amoled_surface</color>
+    <color name="launcher_drag_active">@color/amoled_elevated</color>
+    <color name="launcher_danger">@color/amoled_error</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
 </resources>
