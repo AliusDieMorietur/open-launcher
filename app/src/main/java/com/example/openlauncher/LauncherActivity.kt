@@ -305,6 +305,13 @@ class LauncherActivity : AppCompatActivity() {
             onSelectAppWidget = { entry ->
                 startBindAppWidget(activeWidgetPickerSlot, entry.providerInfo)
             },
+            onCustomizeChanged = { updated ->
+                setSelectionFor(activeWidgetPickerSlot, updated)
+                refreshWidgetSlot(activeWidgetPickerSlot)
+            },
+            onConfigureCurrentWidget = {
+                reconfigureWidget(activeWidgetPickerSlot)
+            },
             onClose = {
                 showHomeMode()
             }
@@ -569,12 +576,7 @@ class LauncherActivity : AppCompatActivity() {
                 0,
                 baseSearchListBottom + maxOf(insetBottom, ime.bottom)
             )
-            waveAlphabetView.setPadding(
-                0,
-                insetTop,
-                insetRight,
-                insetBottom
-            )
+            updateWaveRailPadding()
             (letterSearchFab.layoutParams as MarginLayoutParams).apply {
                 marginEnd = baseFabMarginEnd + insetRight
                 bottomMargin = baseFabMarginBottom + insetBottom
@@ -616,6 +618,23 @@ class LauncherActivity : AppCompatActivity() {
             insetTop,
             insetRight,
             baseMainBottomPadding + insetBottom + extraWidgetListPaddingPx
+        )
+    }
+
+    private fun updateWaveRailPadding() {
+        val bottomClearance = if (
+            currentMode == Mode.Home &&
+            bottomWidgetSelection.type != BottomWidgetType.NONE
+        ) {
+            extraWidgetListPaddingPx
+        } else {
+            0
+        }
+        waveAlphabetView.setPadding(
+            0,
+            insetTop,
+            insetRight,
+            insetBottom + bottomClearance
         )
     }
 
@@ -830,6 +849,7 @@ class LauncherActivity : AppCompatActivity() {
         if (!keepDim) {
             animateDim(visible = false)
         }
+        updateWaveRailPadding()
         updateSystemBars()
     }
 
@@ -843,6 +863,7 @@ class LauncherActivity : AppCompatActivity() {
         fadeOutOverlay(appearanceOverlay)
         fadeOutOverlay(widgetPickerOverlay)
         setBottomWidgetVisible(false)
+        updateWaveRailPadding()
         updateFocusedOverlayPadding()
         bindFocusedSection(sectionKey)
         showOverlay(focusedSectionOverlay)
@@ -862,6 +883,7 @@ class LauncherActivity : AppCompatActivity() {
         fadeOutOverlay(appearanceOverlay)
         fadeOutOverlay(widgetPickerOverlay)
         setBottomWidgetVisible(false)
+        updateWaveRailPadding()
         updateFocusedOverlayPadding()
         bindSettingsSection()
         showOverlay(focusedSectionOverlay)
@@ -953,7 +975,23 @@ class LauncherActivity : AppCompatActivity() {
             WidgetSlot.UNDER_CLOCK -> R.string.widget_picker_title_clock
             WidgetSlot.BOTTOM -> R.string.widget_picker_title
         }
-        widgetPickerController.open(titleRes, selectionFor(slot), cachedInstalledWidgets)
+        val current = selectionFor(slot)
+        val info = if (current.type == BottomWidgetType.APP_WIDGET) {
+            appWidgetManager.getAppWidgetInfo(current.appWidgetId)
+        } else {
+            null
+        }
+        val canConfigure = info?.configure != null
+        val defaultHeightDp = resolveDefaultWidgetHeightDp(current, info)
+
+        widgetPickerController.open(
+            slot = slot,
+            titleRes = titleRes,
+            selection = current,
+            resolvedDefaultHeightDp = defaultHeightDp,
+            canConfigure = canConfigure,
+            widgets = cachedInstalledWidgets
+        )
         showOverlay(widgetPickerOverlay)
         hideMainList()
         animateDim(visible = false)
@@ -1078,7 +1116,9 @@ class LauncherActivity : AppCompatActivity() {
         val id = pendingWidgetId
         pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
         pendingWidgetInfo = null
-        if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+        val isExistingWidget = id == bottomWidgetSelection.appWidgetId ||
+            id == underClockWidgetSelection.appWidgetId
+        if (id != AppWidgetManager.INVALID_APPWIDGET_ID && !isExistingWidget) {
             try {
                 appWidgetHost.deleteAppWidgetId(id)
             } catch (_: Exception) {
@@ -1103,12 +1143,57 @@ class LauncherActivity : AppCompatActivity() {
         underClockWidgetView = buildWidgetView(WidgetSlot.UNDER_CLOCK, underClockWidgetSelection)?.first
     }
 
+    private fun reconfigureWidget(slot: WidgetSlot) {
+        val current = selectionFor(slot)
+        if (current.type != BottomWidgetType.APP_WIDGET) return
+        val info = appWidgetManager.getAppWidgetInfo(current.appWidgetId) ?: return
+        if (info.configure == null) return
+
+        pendingWidgetId = current.appWidgetId
+        pendingWidgetInfo = info
+        pendingWidgetSlot = slot
+        try {
+            appWidgetHost.startAppWidgetConfigureActivityForResult(
+                this,
+                current.appWidgetId,
+                0,
+                REQUEST_CONFIGURE_WIDGET,
+                null
+            )
+        } catch (_: Exception) {
+            pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+            pendingWidgetInfo = null
+            Toast.makeText(this, R.string.widget_toast_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun resolveDefaultWidgetHeightDp(
+        selection: BottomWidgetSelection,
+        info: AppWidgetProviderInfo?
+    ): Int {
+        return when (selection.type) {
+            BottomWidgetType.SEARCH_BAR -> 56
+            BottomWidgetType.APP_WIDGET -> {
+                val density = resources.displayMetrics.density.coerceAtLeast(1f)
+                val minDp = ((info?.minHeight ?: dpToPx(96)) / density).toInt()
+                minDp.coerceIn(72, 160)
+            }
+
+            BottomWidgetType.NONE -> 96
+        }
+    }
+
     private fun bindUnderClockWidgetSlot(container: FrameLayout, selection: BottomWidgetSelection) {
         val view = underClockWidgetView
         if (selection.type == BottomWidgetType.NONE || view == null) {
             container.removeAllViews()
             return
         }
+        val startPad = dpToPx(if (selection.fullWidth) 16 else 20)
+        val endPad = dpToPx(if (selection.fullWidth) 16 else 52)
+        val topPad = dpToPx(selection.topSpacingDp.coerceIn(0, 32))
+        container.setPadding(startPad, topPad, endPad, dpToPx(16))
+
         if (view.parent === container) return
         (view.parent as? ViewGroup)?.removeView(view)
         container.removeAllViews()
@@ -1130,17 +1215,25 @@ class LauncherActivity : AppCompatActivity() {
             bottomWidgetContainer.addView(view)
         }
         updateMainListPadding()
+        updateWaveRailPadding()
         setBottomWidgetVisible(
             currentMode == Mode.Home && bottomWidgetContainer.childCount > 0
         )
     }
 
     private fun buildWidgetView(slot: WidgetSlot, selection: BottomWidgetSelection): Pair<View, Int>? {
+        val horizontalMarginsDp = when (slot) {
+            WidgetSlot.BOTTOM -> 32
+            WidgetSlot.UNDER_CLOCK -> if (selection.fullWidth) 32 else 72
+        }
+
         return when (selection.type) {
             BottomWidgetType.NONE -> null
 
             BottomWidgetType.SEARCH_BAR -> {
-                val pillHeight = dpToPx(52)
+                val pillHeight = dpToPx(
+                    if (selection.customHeightDp in 56..240) selection.customHeightDp else 52
+                )
                 val pill = LinearLayout(this).apply {
                     layoutParams = FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1151,7 +1244,7 @@ class LauncherActivity : AppCompatActivity() {
                     setPadding(dpToPx(16), 0, dpToPx(16), 0)
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.RECTANGLE
-                        cornerRadius = dpToPx(26).toFloat()
+                        cornerRadius = (pillHeight / 2f).coerceAtMost(dpToPx(28).toFloat())
                         setColor(appearance.surfaceColor)
                     }
                     isClickable = true
@@ -1189,7 +1282,11 @@ class LauncherActivity : AppCompatActivity() {
                     return null
                 }
 
-                val targetHeightPx = info.minHeight.coerceIn(dpToPx(80), dpToPx(156))
+                val targetHeightPx = if (selection.customHeightDp in 56..240) {
+                    dpToPx(selection.customHeightDp)
+                } else {
+                    info.minHeight.coerceIn(dpToPx(80), dpToPx(156))
+                }
                 val hostView = appWidgetHost.createView(applicationContext, widgetId, info)
                 hostView.setAppWidget(widgetId, info)
                 hostView.layoutParams = FrameLayout.LayoutParams(
@@ -1200,7 +1297,7 @@ class LauncherActivity : AppCompatActivity() {
 
                 val density = resources.displayMetrics.density.coerceAtLeast(1f)
                 val availableWidthPx =
-                    resources.displayMetrics.widthPixels - dpToPx(72) - insetLeft - insetRight
+                    resources.displayMetrics.widthPixels - dpToPx(horizontalMarginsDp) - insetLeft - insetRight
                 val widthDp = (availableWidthPx / density).coerceAtLeast(180f)
                 val heightDp = targetHeightPx / density
                 hostView.updateAppWidgetSize(Bundle(), listOf(SizeF(widthDp, heightDp)))

@@ -151,6 +151,12 @@ class WaveAlphabetView @JvmOverloads constructor(
         recomputeItemPositions()
     }
 
+    override fun setPadding(left: Int, top: Int, right: Int, bottom: Int) {
+        super.setPadding(left, top, right, bottom)
+        recomputeItemPositions()
+        invalidate()
+    }
+
     private fun recomputeItemPositions() {
         val count = items.size
         if (count == 0 || height == 0) {

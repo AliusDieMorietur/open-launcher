@@ -37,6 +37,11 @@
     <string name="widget_none_subtitle">Keep this area clear</string>
     <string name="widget_search_bar_title">Search bar</string>
     <string name="widget_search_bar_subtitle">Quick floating search pill</string>
+    <string name="widget_customize_title">Customize current widget</string>
+    <string name="widget_customize_height">Height</string>
+    <string name="widget_customize_top_spacing">Top spacing</string>
+    <string name="widget_customize_full_width">Full width</string>
+    <string name="widget_customize_configure">Widget settings</string>
     <string name="widget_toast_removed">Widget removed</string>
     <string name="widget_toast_applied">Widget updated</string>
     <string name="widget_toast_failed">Unable to add widget</string>

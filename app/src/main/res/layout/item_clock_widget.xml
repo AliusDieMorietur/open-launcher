@@ -3,6 +3,7 @@
     android:id="@+id/clockWidgetSlot"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingStart="20dp"
-    android:paddingEnd="52dp"
+    android:paddingStart="16dp"
+    android:paddingTop="0dp"
+    android:paddingEnd="16dp"
     android:paddingBottom="16dp" />
