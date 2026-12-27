@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
@@ -64,8 +65,11 @@ class LauncherActivity : AppCompatActivity() {
     private lateinit var appRepository: AppRepository
     private lateinit var favoritesStore: FavoritesStore
     private lateinit var appearanceStore: AppearanceStore
+    private lateinit var backgroundImageStore: BackgroundImageStore
 
     private lateinit var launcherRoot: View
+    private lateinit var homeBackgroundImage: ImageView
+    private lateinit var homeImageScrim: View
     private lateinit var contourBackgroundView: ContourBackgroundView
     private lateinit var activeDimOverlay: View
     private lateinit var mainList: RecyclerView
@@ -98,6 +102,7 @@ class LauncherActivity : AppCompatActivity() {
     private var allApps: List<AppEntry> = emptyList()
     private var appsBySection: Map<String, List<AppEntry>> = emptyMap()
     private var appearance: AppearanceConfig = AppearanceConfig()
+    private var backgroundBitmap: Bitmap? = null
     private var currentMode: Mode = Mode.Home
     private var roleRequestLaunchedAtMs: Long = 0L
 
@@ -116,6 +121,30 @@ class LauncherActivity : AppCompatActivity() {
             elapsedMs < 400L
         ) {
             openHomeSettings()
+        }
+    }
+
+    private val pickBackgroundImageLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        backgroundExecutor.execute {
+            val bitmap = backgroundImageStore.importFromUri(uri)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (bitmap == null) {
+                    Toast.makeText(
+                        this,
+                        R.string.appearance_image_load_failed,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@runOnUiThread
+                }
+                backgroundBitmap = bitmap
+                val updated = appearance.copy(hasBackgroundImage = true)
+                applyAppearance(updated)
+                appearanceController.updateBackgroundBitmap(bitmap, updated)
+            }
         }
     }
 
@@ -158,9 +187,14 @@ class LauncherActivity : AppCompatActivity() {
         appRepository = AppRepository(this)
         favoritesStore = FavoritesStore(this)
         appearanceStore = AppearanceStore(this)
-        appearance = appearanceStore.load()
+        backgroundImageStore = BackgroundImageStore(this)
+        appearance = appearanceStore.load().copy(
+            hasBackgroundImage = backgroundImageStore.hasImage()
+        )
 
         launcherRoot = findViewById(R.id.launcherRoot)
+        homeBackgroundImage = findViewById(R.id.homeBackgroundImage)
+        homeImageScrim = findViewById(R.id.homeImageScrim)
         contourBackgroundView = findViewById(R.id.contourBackgroundView)
         activeDimOverlay = findViewById(R.id.activeDimOverlay)
         mainList = findViewById(R.id.mainList)
@@ -196,6 +230,16 @@ class LauncherActivity : AppCompatActivity() {
                 appearanceStore.save(updated)
                 applyAppearance(updated)
             },
+            onPickImage = {
+                pickBackgroundImageLauncher.launch("image/*")
+            },
+            onClearImage = {
+                backgroundImageStore.clear()
+                backgroundBitmap = null
+                val updated = appearance.copy(hasBackgroundImage = false)
+                applyAppearance(updated)
+                appearanceController.updateBackgroundBitmap(null, updated)
+            },
             onClose = {
                 showHomeMode()
             }
@@ -208,6 +252,7 @@ class LauncherActivity : AppCompatActivity() {
         applySystemBarInsets()
         setupBackHandling()
         applyAppearance(appearance)
+        loadBackgroundImageAsync()
 
         focusedSectionOverlay.setOnClickListener {
             showHomeMode()
@@ -379,22 +424,17 @@ class LauncherActivity : AppCompatActivity() {
         waveAlphabetView.listener = object : WaveAlphabetView.Listener {
             override fun onScrubStart() {
                 hideKeyboard()
-                animateDim(visible = true)
             }
 
             override fun onItemSelected(item: WaveAlphabetView.RailItem) {
                 when (item) {
-                    WaveAlphabetView.RailItem.Favorites -> showHomeMode(keepDim = true)
+                    WaveAlphabetView.RailItem.Favorites -> showHomeMode()
                     WaveAlphabetView.RailItem.Settings -> showSettingsMode()
                     is WaveAlphabetView.RailItem.Section -> showSectionMode(item.key)
                 }
             }
 
-            override fun onScrubEnd(finalItem: WaveAlphabetView.RailItem?) {
-                if (finalItem == WaveAlphabetView.RailItem.Favorites || finalItem == null) {
-                    animateDim(visible = false)
-                }
-            }
+            override fun onScrubEnd(finalItem: WaveAlphabetView.RailItem?) = Unit
         }
     }
 
@@ -659,6 +699,7 @@ class LauncherActivity : AppCompatActivity() {
         if (!keepDim) {
             animateDim(visible = false)
         }
+        updateSystemBars()
     }
 
     private fun showSectionMode(sectionKey: String) {
@@ -673,7 +714,8 @@ class LauncherActivity : AppCompatActivity() {
         showOverlay(focusedSectionOverlay)
         setLetterSearchFabVisible(true)
         hideMainList()
-        animateDim(visible = true)
+        animateDim(visible = false)
+        updateSystemBars()
     }
 
     private fun showSettingsMode() {
@@ -688,7 +730,8 @@ class LauncherActivity : AppCompatActivity() {
         showOverlay(focusedSectionOverlay)
         setLetterSearchFabVisible(false)
         hideMainList()
-        animateDim(visible = true)
+        animateDim(visible = false)
+        updateSystemBars()
     }
 
     private fun showSearchMode() {
@@ -740,22 +783,50 @@ class LauncherActivity : AppCompatActivity() {
         val appsByKey = allApps.associateBy { it.componentKey }
         val previewApps = favoriteKeys.mapNotNull { appsByKey[it] }.ifEmpty { allApps }
 
-        appearanceController.open(appearance, previewApps, getBatteryPercent())
+        appearanceController.open(appearance, previewApps, backgroundBitmap, getBatteryPercent())
         showOverlay(appearanceOverlay)
         hideMainList()
         animateDim(visible = false)
+        updateSystemBars()
+    }
+
+    private fun loadBackgroundImageAsync() {
+        if (!backgroundImageStore.hasImage()) return
+        backgroundExecutor.execute {
+            val loaded = backgroundImageStore.loadBitmap()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                backgroundBitmap = loaded
+                val updated = appearance.copy(hasBackgroundImage = loaded != null)
+                applyAppearance(updated)
+                if (currentMode == Mode.Appearance) {
+                    appearanceController.updateBackgroundBitmap(loaded, updated)
+                }
+            }
+        }
     }
 
     private fun applyAppearance(config: AppearanceConfig) {
         appearance = config
         launcherRoot.setBackgroundColor(config.backgroundColor)
-        contourBackgroundView.setLineColor(config.contourColor)
-        activeDimOverlay.setBackgroundColor(config.dimOverlayColor)
 
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = config.isLight
-            isAppearanceLightNavigationBars = config.isLight
+        val bmp = backgroundBitmap
+        val showImage = bmp != null && config.hasBackgroundImage
+        if (showImage) {
+            homeBackgroundImage.setImageBitmap(bmp)
+            homeBackgroundImage.visibility = View.VISIBLE
+            homeImageScrim.visibility = View.VISIBLE
+            contourBackgroundView.visibility = View.GONE
+        } else {
+            homeBackgroundImage.setImageDrawable(null)
+            homeBackgroundImage.visibility = View.GONE
+            homeImageScrim.visibility = View.GONE
+            contourBackgroundView.visibility = View.VISIBLE
+            contourBackgroundView.setLineColor(config.contourColor)
         }
+
+        activeDimOverlay.setBackgroundColor(config.dimOverlayColor)
+        updateSystemBars()
 
         waveAlphabetView.visibility = if (config.showAlphabet) View.VISIBLE else View.GONE
         waveAlphabetView.applyAppearance(config)
@@ -776,6 +847,18 @@ class LauncherActivity : AppCompatActivity() {
         focusedAdapter.setAppearance(config)
         searchAdapter.setAppearance(config)
         favoritesPickerController.applyAppearance(config)
+    }
+
+    private fun updateSystemBars() {
+        val lightBars = if (currentMode == Mode.Appearance || currentMode == Mode.ChooseFavorites) {
+            appearance.isLight
+        } else {
+            appearance.homeLightSystemBars
+        }
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = lightBars
+            isAppearanceLightNavigationBars = lightBars
+        }
     }
 
     private fun setLetterSearchFabVisible(visible: Boolean) {

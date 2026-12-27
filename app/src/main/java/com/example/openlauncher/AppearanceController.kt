@@ -1,6 +1,7 @@
 package com.example.openlauncher
 
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -19,6 +20,8 @@ import java.util.Locale
 class AppearanceController(
     private val overlayRoot: View,
     private val onConfigChanged: (AppearanceConfig) -> Unit,
+    private val onPickImage: () -> Unit,
+    private val onClearImage: () -> Unit,
     private val onClose: () -> Unit
 ) {
 
@@ -28,6 +31,8 @@ class AppearanceController(
 
     private val previewStage: View = overlayRoot.findViewById(R.id.appearancePreviewStage)
     private val phoneFrame: View = overlayRoot.findViewById(R.id.appearancePhoneFrame)
+    private val previewImage: ImageView = overlayRoot.findViewById(R.id.appearancePreviewImage)
+    private val previewScrim: View = overlayRoot.findViewById(R.id.appearancePreviewScrim)
     private val previewContour: ContourBackgroundView =
         overlayRoot.findViewById(R.id.appearancePreviewContour)
     private val previewClock: TextView = overlayRoot.findViewById(R.id.appearancePreviewClock)
@@ -39,6 +44,11 @@ class AppearanceController(
     private val modeLightButton: TextView = overlayRoot.findViewById(R.id.modeLightButton)
     private val modeDarkButton: TextView = overlayRoot.findViewById(R.id.modeDarkButton)
     private val modeBlackButton: TextView = overlayRoot.findViewById(R.id.modeBlackButton)
+
+    private val backgroundImageIcon: ImageView = overlayRoot.findViewById(R.id.backgroundImageIcon)
+    private val backgroundImageLabel: TextView = overlayRoot.findViewById(R.id.backgroundImageLabel)
+    private val chooseImageButton: TextView = overlayRoot.findViewById(R.id.chooseImageButton)
+    private val clearImageButton: TextView = overlayRoot.findViewById(R.id.clearImageButton)
 
     private val accentSectionLabel: TextView = overlayRoot.findViewById(R.id.accentSectionLabel)
     private val accentSwatchesRow: LinearLayout = overlayRoot.findViewById(R.id.accentSwatchesRow)
@@ -54,6 +64,7 @@ class AppearanceController(
     private val density = overlayRoot.resources.displayMetrics.density
     private var config: AppearanceConfig = AppearanceConfig()
     private var previewApps: List<AppEntry> = emptyList()
+    private var backgroundBitmap: Bitmap? = null
     private var batteryPercent: Int = 100
     private var updatingControls = false
 
@@ -63,6 +74,9 @@ class AppearanceController(
         modeLightButton.setOnClickListener { updateConfig(config.copy(surfaceMode = SurfaceMode.LIGHT)) }
         modeDarkButton.setOnClickListener { updateConfig(config.copy(surfaceMode = SurfaceMode.DARK)) }
         modeBlackButton.setOnClickListener { updateConfig(config.copy(surfaceMode = SurfaceMode.BLACK)) }
+
+        chooseImageButton.setOnClickListener { onPickImage() }
+        clearImageButton.setOnClickListener { onClearImage() }
 
         monochromeSwitch.setOnCheckedChangeListener { _, isChecked ->
             if (!updatingControls) {
@@ -81,10 +95,17 @@ class AppearanceController(
         }
     }
 
-    fun open(current: AppearanceConfig, apps: List<AppEntry>, battery: Int) {
+    fun open(current: AppearanceConfig, apps: List<AppEntry>, bitmap: Bitmap?, battery: Int) {
         config = current
         previewApps = apps.take(5)
+        backgroundBitmap = bitmap
         batteryPercent = battery
+        render()
+    }
+
+    fun updateBackgroundBitmap(bitmap: Bitmap?, updated: AppearanceConfig) {
+        backgroundBitmap = bitmap
+        config = updated
         render()
     }
 
@@ -107,6 +128,8 @@ class AppearanceController(
         backButton.setColorFilter(config.primaryTextColor)
 
         accentSectionLabel.setTextColor(config.primaryTextColor)
+        backgroundImageLabel.setTextColor(config.primaryTextColor)
+        backgroundImageIcon.setColorFilter(config.secondaryTextColor)
         monochromeLabel.setTextColor(config.primaryTextColor)
         showAlphabetLabel.setTextColor(config.primaryTextColor)
         textSizeLabel.setTextColor(config.primaryTextColor)
@@ -115,6 +138,7 @@ class AppearanceController(
 
         renderPreviewCard()
         renderModeButtons()
+        renderImageButtons()
         renderAccentSwatches()
         renderSwitchesAndSlider()
 
@@ -137,22 +161,35 @@ class AppearanceController(
         }
         phoneFrame.clipToOutline = true
 
-        previewContour.setLineColor(config.contourColor)
+        val bmp = backgroundBitmap
+        val hasImage = bmp != null && config.hasBackgroundImage
+        if (hasImage) {
+            previewImage.setImageBitmap(bmp)
+            previewImage.visibility = View.VISIBLE
+            previewScrim.visibility = View.VISIBLE
+            previewContour.visibility = View.GONE
+        } else {
+            previewImage.setImageDrawable(null)
+            previewImage.visibility = View.GONE
+            previewScrim.visibility = View.GONE
+            previewContour.visibility = View.VISIBLE
+            previewContour.setLineColor(config.contourColor)
+        }
 
         val now = Date()
         val locale = Locale.getDefault()
         previewClock.text = SimpleDateFormat("HH:mm", locale).format(now)
-        previewClock.setTextColor(config.primaryTextColor)
+        previewClock.setTextColor(config.homeTextPrimary)
 
         previewDot.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(config.accentColor)
         }
         previewDate.text = "${SimpleDateFormat("EEE, d MMM", locale).format(now)} · $batteryPercent%"
-        previewDate.setTextColor(config.secondaryTextColor)
+        previewDate.setTextColor(config.homeTextSecondary)
 
         previewAlphabet.visibility = if (config.showAlphabet) View.VISIBLE else View.GONE
-        previewAlphabet.setTextColor(config.secondaryTextColor)
+        previewAlphabet.setTextColor(config.homeTextSecondary)
 
         previewRows.removeAllViews()
         val barWidthsDp = intArrayOf(44, 58, 48, 36, 52)
@@ -211,6 +248,30 @@ class AppearanceController(
         bindModePill(modeLightButton, config.surfaceMode == SurfaceMode.LIGHT)
         bindModePill(modeDarkButton, config.surfaceMode == SurfaceMode.DARK)
         bindModePill(modeBlackButton, config.surfaceMode == SurfaceMode.BLACK)
+    }
+
+    private fun renderImageButtons() {
+        val hasImage = config.hasBackgroundImage
+        chooseImageButton.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 18f * density
+            if (hasImage) {
+                setColor(config.accentColor)
+            } else {
+                setColor(config.surfaceColor)
+                setStroke((1f * density).toInt(), config.borderColor)
+            }
+        }
+        chooseImageButton.setTextColor(if (hasImage) config.onAccentColor else config.primaryTextColor)
+
+        clearImageButton.visibility = if (hasImage) View.VISIBLE else View.GONE
+        clearImageButton.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 18f * density
+            setColor(config.surfaceColor)
+            setStroke((1f * density).toInt(), config.borderColor)
+        }
+        clearImageButton.setTextColor(config.secondaryTextColor)
     }
 
     private fun bindModePill(button: TextView, selected: Boolean) {

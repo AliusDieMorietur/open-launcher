@@ -33,10 +33,20 @@ data class AppearanceConfig(
     val accentColor: Int = AccentPalette.MINT,
     val monochromeIcons: Boolean = false,
     val showAlphabet: Boolean = true,
-    val textSizeSp: Float = 17f
+    val textSizeSp: Float = 17f,
+    val hasBackgroundImage: Boolean = false
 ) {
     val isLight: Boolean
         get() = surfaceMode == SurfaceMode.LIGHT
+
+    val homeTextPrimary: Int
+        get() = if (hasBackgroundImage) 0xFFF5F5F5.toInt() else primaryTextColor
+
+    val homeTextSecondary: Int
+        get() = if (hasBackgroundImage) 0xD9F5F5F5.toInt() else secondaryTextColor
+
+    val homeLightSystemBars: Boolean
+        get() = !hasBackgroundImage && isLight
 
     val backgroundColor: Int
         get() = when (surfaceMode) {

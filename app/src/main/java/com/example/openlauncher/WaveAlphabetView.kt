@@ -109,8 +109,15 @@ class WaveAlphabetView @JvmOverloads constructor(
     private val starPath = Path()
 
     fun applyAppearance(config: AppearanceConfig) {
-        idleLetterColor = config.secondaryTextColor
+        idleLetterColor = config.homeTextSecondary
         activeLetterColor = config.accentColor
+        if (config.hasBackgroundImage) {
+            letterPaint.setShadowLayer(4f * density, 0f, 1.5f * density, 0xB3000000.toInt())
+            symbolStrokePaint.setShadowLayer(4f * density, 0f, 1.5f * density, 0xB3000000.toInt())
+        } else {
+            letterPaint.clearShadowLayer()
+            symbolStrokePaint.clearShadowLayer()
+        }
         bubblePaint.color = config.accentColor
         bubbleTextPaint.color = config.onAccentColor
         bubbleSymbolPaint.color = config.onAccentColor

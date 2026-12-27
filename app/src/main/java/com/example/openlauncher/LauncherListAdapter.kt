@@ -1,5 +1,6 @@
 package com.example.openlauncher
 
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
 import android.view.View
@@ -124,13 +125,17 @@ class LauncherListAdapter(
             val locale = Locale.getDefault()
             val dateStr = SimpleDateFormat("EEE, d MMM", locale).format(now)
 
-            clockText.setTextColor(config.primaryTextColor)
+            clockText.setTextColor(config.homeTextPrimary)
             accentDot.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(config.accentColor)
             }
-            dateText.setTextColor(config.secondaryTextColor)
+            dateText.setTextColor(config.homeTextSecondary)
             dateText.text = "$dateStr  ·  ${item.batteryPercent}%"
+            val shadow = if (config.hasBackgroundImage) 0xB3000000.toInt() else Color.TRANSPARENT
+            val radius = if (config.hasBackgroundImage) 6f else 0f
+            clockText.setShadowLayer(radius, 0f, 2f, shadow)
+            dateText.setShadowLayer(radius, 0f, 1.5f, shadow)
         }
     }
 
@@ -159,7 +164,10 @@ class LauncherListAdapter(
             IconStyler.apply(iconView, item.app.icon, config)
             labelView.text = item.app.label
             labelView.textSize = config.textSizeSp
-            labelView.setTextColor(config.primaryTextColor)
+            labelView.setTextColor(config.homeTextPrimary)
+            val shadow = if (config.hasBackgroundImage) 0xB3000000.toInt() else Color.TRANSPARENT
+            val radius = if (config.hasBackgroundImage) 5f else 0f
+            labelView.setShadowLayer(radius, 0f, 1.5f, shadow)
             itemView.setOnClickListener { onAppClick(item.app, iconView) }
             itemView.setOnLongClickListener {
                 onAppLongClick(item.app, item.inFavoritesSection, itemView)

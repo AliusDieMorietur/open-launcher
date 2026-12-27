@@ -29,6 +29,10 @@
     <string name="appearance_mode_light">Light</string>
     <string name="appearance_mode_dark">Dark</string>
     <string name="appearance_mode_black">Black</string>
+    <string name="appearance_background_image">Background image</string>
+    <string name="appearance_choose_image">Choose</string>
+    <string name="appearance_clear_image">Clear</string>
+    <string name="appearance_image_load_failed">Unable to load selected image</string>
     <string name="appearance_accent_color">Accent color</string>
     <string name="appearance_monochrome_icons">Monochrome icons</string>
     <string name="appearance_show_alphabet">Show alphabet</string>

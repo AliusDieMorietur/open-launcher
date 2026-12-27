@@ -7,6 +7,23 @@
     android:clipChildren="false"
     android:clipToPadding="false">
 
+    <!-- Custom user-selected background image (hidden unless selected in Appearance) -->
+    <ImageView
+        android:id="@+id/homeBackgroundImage"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop"
+        android:visibility="gone" />
+
+    <!-- Subtle contrast scrim over custom background image -->
+    <View
+        android:id="@+id/homeImageScrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#4D000000"
+        android:visibility="gone" />
+
     <!-- Subtle topographic contour lines behind the clock on Home -->
     <com.example.openlauncher.ContourBackgroundView
         android:id="@+id/contourBackgroundView"
