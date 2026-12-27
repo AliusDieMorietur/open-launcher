@@ -50,7 +50,8 @@ sealed class LauncherListItem {
 class LauncherListAdapter(
     private val onAppClick: (AppEntry, View) -> Unit,
     private val onAppLongClick: (AppEntry, Boolean, View) -> Unit,
-    private val onSettingClick: (SettingAction) -> Unit
+    private val onSettingClick: (SettingAction) -> Unit,
+    private val onClockClick: () -> Unit = {}
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private var items: List<LauncherListItem> = emptyList()
@@ -115,7 +116,7 @@ class LauncherListAdapter(
         }
     }
 
-    private class ClockViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+    private inner class ClockViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         private val clockText: TextClock = view.findViewById(R.id.clockText)
         private val accentDot: View = view.findViewById(R.id.clockAccentDot)
         private val dateText: TextView = view.findViewById(R.id.dateText)
@@ -136,6 +137,7 @@ class LauncherListAdapter(
             val radius = if (config.hasBackgroundImage) 6f else 0f
             clockText.setShadowLayer(radius, 0f, 2f, shadow)
             dateText.setShadowLayer(radius, 0f, 1.5f, shadow)
+            clockText.setOnClickListener { onClockClick() }
         }
     }
 

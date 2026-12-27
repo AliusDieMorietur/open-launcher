@@ -19,9 +19,25 @@
     <string name="launcher_sheet_subtitle_active">v%1$s · Default home</string>
     <string name="launcher_sheet_subtitle_preview">v%1$s · Preview</string>
     <string name="setting_appearance_title">Appearance</string>
+    <string name="setting_bottom_widget_title">Bottom floating widget</string>
     <string name="setting_choose_launcher_title">Default launcher</string>
     <string name="setting_system_settings_title">System settings</string>
     <string name="setting_launcher_info_title">App info</string>
+
+    <!-- Bottom floating widget picker -->
+    <string name="widget_picker_title">Bottom widget</string>
+    <string name="widget_picker_back_description">Close widget picker</string>
+    <string name="widget_picker_search_hint">Search widgets</string>
+    <string name="widget_picker_empty">No widgets found</string>
+    <string name="widget_section_builtin">Built-in</string>
+    <string name="widget_section_apps">App widgets</string>
+    <string name="widget_none_title">None</string>
+    <string name="widget_none_subtitle">Keep the bottom area clear</string>
+    <string name="widget_search_bar_title">Search bar</string>
+    <string name="widget_search_bar_subtitle">Quick floating search pill</string>
+    <string name="widget_toast_removed">Bottom widget removed</string>
+    <string name="widget_toast_applied">Bottom widget updated</string>
+    <string name="widget_toast_failed">Unable to add widget</string>
 
     <!-- Appearance screen -->
     <string name="appearance_title">Appearance</string>
@@ -56,5 +72,6 @@
     <string name="toast_added_favorite">Pinned %1$s</string>
     <string name="toast_removed_favorite">Unpinned %1$s</string>
     <string name="toast_launch_failed">Unable to open %1$s</string>
+    <string name="clock_timer_unavailable">No timer app available</string>
     <string name="launcher_settings_unavailable">System launcher settings unavailable</string>
 </resources>

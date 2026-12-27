@@ -48,6 +48,17 @@
         android:paddingBottom="64dp"
         android:scrollbars="none" />
 
+    <!-- Fixed floating bottom widget on Home (Favorites) screen -->
+    <FrameLayout
+        android:id="@+id/bottomWidgetContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="20dp"
+        android:layout_marginEnd="52dp"
+        android:layout_marginBottom="16dp"
+        android:visibility="gone" />
+
     <!-- Focused overlay shown when scrubbing/selecting a letter (#, A-Z) or Menu (○) -->
     <LinearLayout
         android:id="@+id/focusedSectionOverlay"
@@ -208,5 +219,8 @@
 
     <!-- Full-screen Appearance screen -->
     <include layout="@layout/overlay_appearance" />
+
+    <!-- Full-screen Bottom Widget Picker screen -->
+    <include layout="@layout/overlay_widget_picker" />
 
 </FrameLayout>

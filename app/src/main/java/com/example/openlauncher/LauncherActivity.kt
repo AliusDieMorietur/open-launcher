@@ -1,6 +1,9 @@
 package com.example.openlauncher
 
 import android.annotation.SuppressLint
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -18,18 +21,23 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.os.UserHandle
+import android.provider.AlarmClock
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.SizeF
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.MarginLayoutParams
 import android.view.animation.PathInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -59,6 +67,7 @@ class LauncherActivity : AppCompatActivity() {
         data object Search : Mode()
         data object ChooseFavorites : Mode()
         data object Appearance : Mode()
+        data object WidgetPicker : Mode()
     }
 
     private lateinit var roleHelper: LauncherRoleHelper
@@ -66,6 +75,9 @@ class LauncherActivity : AppCompatActivity() {
     private lateinit var favoritesStore: FavoritesStore
     private lateinit var appearanceStore: AppearanceStore
     private lateinit var backgroundImageStore: BackgroundImageStore
+    private lateinit var bottomWidgetStore: BottomWidgetStore
+    private lateinit var appWidgetManager: AppWidgetManager
+    private lateinit var appWidgetHost: AppWidgetHost
 
     private lateinit var launcherRoot: View
     private lateinit var homeBackgroundImage: ImageView
@@ -75,6 +87,7 @@ class LauncherActivity : AppCompatActivity() {
     private lateinit var mainList: RecyclerView
     private lateinit var mainLayoutManager: LinearLayoutManager
     private lateinit var mainAdapter: LauncherListAdapter
+    private lateinit var bottomWidgetContainer: FrameLayout
 
     private lateinit var focusedSectionOverlay: View
     private lateinit var focusedSectionTitle: TextView
@@ -94,6 +107,8 @@ class LauncherActivity : AppCompatActivity() {
     private lateinit var favoritesPickerController: FavoritesPickerController
     private lateinit var appearanceOverlay: View
     private lateinit var appearanceController: AppearanceController
+    private lateinit var widgetPickerOverlay: View
+    private lateinit var widgetPickerController: WidgetPickerController
 
     private val easeOutCurve = PathInterpolator(0.22f, 1f, 0.36f, 1f)
     private val backgroundExecutor = Executors.newSingleThreadExecutor()
@@ -103,8 +118,18 @@ class LauncherActivity : AppCompatActivity() {
     private var appsBySection: Map<String, List<AppEntry>> = emptyMap()
     private var appearance: AppearanceConfig = AppearanceConfig()
     private var backgroundBitmap: Bitmap? = null
+    private var bottomWidgetSelection: BottomWidgetSelection = BottomWidgetSelection()
+    private var cachedInstalledWidgets: List<InstalledWidgetEntry> = emptyList()
+    private var pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
+    private var pendingWidgetInfo: AppWidgetProviderInfo? = null
     private var currentMode: Mode = Mode.Home
     private var roleRequestLaunchedAtMs: Long = 0L
+
+    private var baseMainBottomPadding = 0
+    private var baseWidgetMarginStart = 0
+    private var baseWidgetMarginEnd = 0
+    private var baseWidgetMarginBottom = 0
+    private var extraWidgetListPaddingPx = 0
 
     private var insetLeft = 0
     private var insetTop = 0
@@ -148,6 +173,21 @@ class LauncherActivity : AppCompatActivity() {
         }
     }
 
+    private val bindWidgetLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val widgetId = pendingWidgetId
+        val info = pendingWidgetInfo
+        if (result.resultCode == RESULT_OK &&
+            widgetId != AppWidgetManager.INVALID_APPWIDGET_ID &&
+            info != null
+        ) {
+            proceedAfterWidgetBound(widgetId, info)
+        } else {
+            cleanupPendingWidget()
+        }
+    }
+
     private val packageCallback = object : LauncherApps.Callback() {
         override fun onPackageRemoved(packageName: String?, user: UserHandle?) = reloadAppsAsync()
         override fun onPackageAdded(packageName: String?, user: UserHandle?) = reloadAppsAsync()
@@ -188,9 +228,13 @@ class LauncherActivity : AppCompatActivity() {
         favoritesStore = FavoritesStore(this)
         appearanceStore = AppearanceStore(this)
         backgroundImageStore = BackgroundImageStore(this)
+        bottomWidgetStore = BottomWidgetStore(this)
+        appWidgetManager = AppWidgetManager.getInstance(this)
+        appWidgetHost = AppWidgetHost(this, APPWIDGET_HOST_ID)
         appearance = appearanceStore.load().copy(
             hasBackgroundImage = backgroundImageStore.hasImage()
         )
+        bottomWidgetSelection = bottomWidgetStore.load()
 
         launcherRoot = findViewById(R.id.launcherRoot)
         homeBackgroundImage = findViewById(R.id.homeBackgroundImage)
@@ -198,6 +242,7 @@ class LauncherActivity : AppCompatActivity() {
         contourBackgroundView = findViewById(R.id.contourBackgroundView)
         activeDimOverlay = findViewById(R.id.activeDimOverlay)
         mainList = findViewById(R.id.mainList)
+        bottomWidgetContainer = findViewById(R.id.bottomWidgetContainer)
         focusedSectionOverlay = findViewById(R.id.focusedSectionOverlay)
         focusedSectionTitle = findViewById(R.id.focusedSectionTitle)
         focusedSectionList = findViewById(R.id.focusedSectionList)
@@ -210,6 +255,7 @@ class LauncherActivity : AppCompatActivity() {
         letterSearchFab = findViewById(R.id.letterSearchFab)
         chooseFavoritesOverlay = findViewById(R.id.chooseFavoritesOverlay)
         appearanceOverlay = findViewById(R.id.appearanceOverlay)
+        widgetPickerOverlay = findViewById(R.id.widgetPickerOverlay)
 
         favoritesPickerController = FavoritesPickerController(
             overlayRoot = chooseFavoritesOverlay,
@@ -245,6 +291,19 @@ class LauncherActivity : AppCompatActivity() {
             }
         )
 
+        widgetPickerController = WidgetPickerController(
+            overlayRoot = widgetPickerOverlay,
+            onSelectBuiltIn = { type ->
+                selectBuiltInBottomWidget(type)
+            },
+            onSelectAppWidget = { entry ->
+                startBindAppWidget(entry.providerInfo)
+            },
+            onClose = {
+                showHomeMode()
+            }
+        )
+
         setupLists()
         setupSearchControls()
         setupSwipeUpToSearch()
@@ -252,6 +311,7 @@ class LauncherActivity : AppCompatActivity() {
         applySystemBarInsets()
         setupBackHandling()
         applyAppearance(appearance)
+        renderBottomWidget()
         loadBackgroundImageAsync()
 
         focusedSectionOverlay.setOnClickListener {
@@ -273,6 +333,11 @@ class LauncherActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        try {
+            appWidgetHost.startListening()
+        } catch (_: Exception) {
+            // Safe fallback on restricted environments.
+        }
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_TIME_TICK)
             addAction(Intent.ACTION_TIME_CHANGED)
@@ -288,11 +353,33 @@ class LauncherActivity : AppCompatActivity() {
 
     override fun onStop() {
         try {
+            appWidgetHost.stopListening()
+        } catch (_: Exception) {
+            // Ignore stop issues.
+        }
+        try {
             unregisterReceiver(timeTickReceiver)
         } catch (_: Exception) {
             // Ignore if not registered.
         }
         super.onStop()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_CONFIGURE_WIDGET) {
+            val widgetId = pendingWidgetId
+            val info = pendingWidgetInfo
+            if (resultCode == RESULT_OK &&
+                widgetId != AppWidgetManager.INVALID_APPWIDGET_ID &&
+                info != null
+            ) {
+                commitAppWidgetSelection(widgetId, info)
+            } else {
+                cleanupPendingWidget()
+            }
+        }
     }
 
     override fun onResume() {
@@ -323,7 +410,8 @@ class LauncherActivity : AppCompatActivity() {
         mainAdapter = LauncherListAdapter(
             onAppClick = ::handleAppClick,
             onAppLongClick = ::handleAppLongClick,
-            onSettingClick = ::handleSettingClick
+            onSettingClick = ::handleSettingClick,
+            onClockClick = ::openTimer
         )
         mainList.layoutManager = mainLayoutManager
         mainList.adapter = mainAdapter
@@ -440,11 +528,15 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun applySystemBarInsets() {
         val root = findViewById<View>(R.id.launcherRoot)
-        val baseMainBottom = mainList.paddingBottom
+        baseMainBottomPadding = mainList.paddingBottom
         val baseSearchListBottom = searchList.paddingBottom
         val fabParams = letterSearchFab.layoutParams as MarginLayoutParams
         val baseFabMarginEnd = fabParams.marginEnd
         val baseFabMarginBottom = fabParams.bottomMargin
+        val widgetParams = bottomWidgetContainer.layoutParams as MarginLayoutParams
+        baseWidgetMarginStart = widgetParams.marginStart
+        baseWidgetMarginEnd = widgetParams.marginEnd
+        baseWidgetMarginBottom = widgetParams.bottomMargin
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
             val systemBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -454,12 +546,7 @@ class LauncherActivity : AppCompatActivity() {
             insetRight = systemBars.right
             insetBottom = systemBars.bottom
 
-            mainList.setPadding(
-                insetLeft,
-                insetTop,
-                insetRight,
-                baseMainBottom + insetBottom
-            )
+            updateMainListPadding()
             updateFocusedOverlayPadding()
             searchOverlay.setPadding(
                 insetLeft,
@@ -484,6 +571,12 @@ class LauncherActivity : AppCompatActivity() {
                 bottomMargin = baseFabMarginBottom + insetBottom
             }
             letterSearchFab.requestLayout()
+            (bottomWidgetContainer.layoutParams as MarginLayoutParams).apply {
+                marginStart = baseWidgetMarginStart + insetLeft
+                marginEnd = baseWidgetMarginEnd + insetRight
+                bottomMargin = baseWidgetMarginBottom + insetBottom
+            }
+            bottomWidgetContainer.requestLayout()
             favoritesPickerController.updateInsets(
                 left = insetLeft,
                 top = insetTop,
@@ -497,8 +590,24 @@ class LauncherActivity : AppCompatActivity() {
                 right = insetRight,
                 bottom = insetBottom
             )
+            widgetPickerController.updateInsets(
+                left = insetLeft,
+                top = insetTop,
+                right = insetRight,
+                bottom = insetBottom,
+                imeBottom = ime.bottom
+            )
             WindowInsetsCompat.CONSUMED
         }
+    }
+
+    private fun updateMainListPadding() {
+        mainList.setPadding(
+            insetLeft,
+            insetTop,
+            insetRight,
+            baseMainBottomPadding + insetBottom + extraWidgetListPaddingPx
+        )
     }
 
     private fun updateFocusedOverlayPadding() {
@@ -564,7 +673,7 @@ class LauncherActivity : AppCompatActivity() {
 
             Mode.Settings -> bindSettingsSection()
             Mode.Search -> bindSearchResults(searchInput.text?.toString().orEmpty())
-            Mode.ChooseFavorites, Mode.Appearance -> Unit
+            Mode.ChooseFavorites, Mode.Appearance, Mode.WidgetPicker -> Unit
         }
     }
 
@@ -681,11 +790,14 @@ class LauncherActivity : AppCompatActivity() {
         currentMode = Mode.Home
         hideKeyboard()
         favoritesPickerController.hideKeyboard()
+        widgetPickerController.hideKeyboard()
         fadeOutOverlay(focusedSectionOverlay)
         fadeOutOverlay(searchOverlay)
         fadeOutOverlay(chooseFavoritesOverlay)
         fadeOutOverlay(appearanceOverlay)
+        fadeOutOverlay(widgetPickerOverlay)
         setLetterSearchFabVisible(false)
+        setBottomWidgetVisible(bottomWidgetSelection.type != BottomWidgetType.NONE)
 
         mainList.animate().cancel()
         mainList.animate()
@@ -706,9 +818,12 @@ class LauncherActivity : AppCompatActivity() {
         currentMode = Mode.Section(sectionKey)
         hideKeyboard()
         favoritesPickerController.hideKeyboard()
+        widgetPickerController.hideKeyboard()
         fadeOutOverlay(searchOverlay)
         fadeOutOverlay(chooseFavoritesOverlay)
         fadeOutOverlay(appearanceOverlay)
+        fadeOutOverlay(widgetPickerOverlay)
+        setBottomWidgetVisible(false)
         updateFocusedOverlayPadding()
         bindFocusedSection(sectionKey)
         showOverlay(focusedSectionOverlay)
@@ -722,9 +837,12 @@ class LauncherActivity : AppCompatActivity() {
         currentMode = Mode.Settings
         hideKeyboard()
         favoritesPickerController.hideKeyboard()
+        widgetPickerController.hideKeyboard()
         fadeOutOverlay(searchOverlay)
         fadeOutOverlay(chooseFavoritesOverlay)
         fadeOutOverlay(appearanceOverlay)
+        fadeOutOverlay(widgetPickerOverlay)
+        setBottomWidgetVisible(false)
         updateFocusedOverlayPadding()
         bindSettingsSection()
         showOverlay(focusedSectionOverlay)
@@ -737,9 +855,12 @@ class LauncherActivity : AppCompatActivity() {
     private fun showSearchMode() {
         currentMode = Mode.Search
         favoritesPickerController.hideKeyboard()
+        widgetPickerController.hideKeyboard()
         fadeOutOverlay(focusedSectionOverlay)
         fadeOutOverlay(chooseFavoritesOverlay)
         fadeOutOverlay(appearanceOverlay)
+        fadeOutOverlay(widgetPickerOverlay)
+        setBottomWidgetVisible(false)
         setLetterSearchFabVisible(false)
         searchInput.text?.clear()
         bindSearchResults("")
@@ -757,9 +878,12 @@ class LauncherActivity : AppCompatActivity() {
     private fun showChooseFavoritesMode() {
         currentMode = Mode.ChooseFavorites
         hideKeyboard()
+        widgetPickerController.hideKeyboard()
         fadeOutOverlay(focusedSectionOverlay)
         fadeOutOverlay(searchOverlay)
         fadeOutOverlay(appearanceOverlay)
+        fadeOutOverlay(widgetPickerOverlay)
+        setBottomWidgetVisible(false)
         setLetterSearchFabVisible(false)
         favoritesPickerController.open(
             installedApps = allApps,
@@ -768,15 +892,19 @@ class LauncherActivity : AppCompatActivity() {
         showOverlay(chooseFavoritesOverlay)
         hideMainList()
         animateDim(visible = true)
+        updateSystemBars()
     }
 
     private fun showAppearanceMode() {
         currentMode = Mode.Appearance
         hideKeyboard()
         favoritesPickerController.hideKeyboard()
+        widgetPickerController.hideKeyboard()
         fadeOutOverlay(focusedSectionOverlay)
         fadeOutOverlay(searchOverlay)
         fadeOutOverlay(chooseFavoritesOverlay)
+        fadeOutOverlay(widgetPickerOverlay)
+        setBottomWidgetVisible(false)
         setLetterSearchFabVisible(false)
 
         val favoriteKeys = favoritesStore.getFavoriteKeys(allApps)
@@ -788,6 +916,261 @@ class LauncherActivity : AppCompatActivity() {
         hideMainList()
         animateDim(visible = false)
         updateSystemBars()
+    }
+
+    private fun showWidgetPickerMode() {
+        currentMode = Mode.WidgetPicker
+        hideKeyboard()
+        favoritesPickerController.hideKeyboard()
+        fadeOutOverlay(focusedSectionOverlay)
+        fadeOutOverlay(searchOverlay)
+        fadeOutOverlay(chooseFavoritesOverlay)
+        fadeOutOverlay(appearanceOverlay)
+        setBottomWidgetVisible(false)
+        setLetterSearchFabVisible(false)
+
+        widgetPickerController.open(bottomWidgetSelection, cachedInstalledWidgets)
+        showOverlay(widgetPickerOverlay)
+        hideMainList()
+        animateDim(visible = false)
+        updateSystemBars()
+
+        backgroundExecutor.execute {
+            val widgets = WidgetPickerController.loadInstalledWidgets(this)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                cachedInstalledWidgets = widgets
+                if (currentMode == Mode.WidgetPicker) {
+                    widgetPickerController.updateLoadedWidgets(widgets)
+                }
+            }
+        }
+    }
+
+    private fun selectBuiltInBottomWidget(type: BottomWidgetType) {
+        deleteExistingBoundWidgetIfNeeded(AppWidgetManager.INVALID_APPWIDGET_ID)
+        bottomWidgetSelection = BottomWidgetSelection(type = type)
+        bottomWidgetStore.save(bottomWidgetSelection)
+        renderBottomWidget()
+        Toast.makeText(
+            this,
+            if (type == BottomWidgetType.NONE) R.string.widget_toast_removed else R.string.widget_toast_applied,
+            Toast.LENGTH_SHORT
+        ).show()
+        showHomeMode()
+    }
+
+    private fun startBindAppWidget(info: AppWidgetProviderInfo) {
+        cleanupPendingWidget()
+        val newWidgetId = appWidgetHost.allocateAppWidgetId()
+        pendingWidgetId = newWidgetId
+        pendingWidgetInfo = info
+
+        val bound = try {
+            appWidgetManager.bindAppWidgetIdIfAllowed(newWidgetId, info.profile, info.provider, null)
+        } catch (_: Exception) {
+            false
+        }
+
+        if (bound) {
+            proceedAfterWidgetBound(newWidgetId, info)
+            return
+        }
+
+        val bindIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, newWidgetId)
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.profile)
+        }
+        try {
+            bindWidgetLauncher.launch(bindIntent)
+        } catch (_: Exception) {
+            cleanupPendingWidget()
+            Toast.makeText(this, R.string.widget_toast_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun proceedAfterWidgetBound(widgetId: Int, info: AppWidgetProviderInfo) {
+        val isConfigOptional =
+            (info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL) != 0
+        if (info.configure != null && !isConfigOptional) {
+            try {
+                appWidgetHost.startAppWidgetConfigureActivityForResult(
+                    this,
+                    widgetId,
+                    0,
+                    REQUEST_CONFIGURE_WIDGET,
+                    null
+                )
+                return
+            } catch (_: Exception) {
+                // If configure cannot launch, try showing the widget directly.
+            }
+        }
+        commitAppWidgetSelection(widgetId, info)
+    }
+
+    private fun commitAppWidgetSelection(widgetId: Int, info: AppWidgetProviderInfo) {
+        deleteExistingBoundWidgetIfNeeded(widgetId)
+        pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+        pendingWidgetInfo = null
+        bottomWidgetSelection = BottomWidgetSelection(
+            type = BottomWidgetType.APP_WIDGET,
+            appWidgetId = widgetId,
+            providerKey = info.provider.flattenToString()
+        )
+        bottomWidgetStore.save(bottomWidgetSelection)
+        renderBottomWidget()
+        Toast.makeText(this, R.string.widget_toast_applied, Toast.LENGTH_SHORT).show()
+        showHomeMode()
+    }
+
+    private fun cleanupPendingWidget() {
+        val id = pendingWidgetId
+        pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+        pendingWidgetInfo = null
+        if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            try {
+                appWidgetHost.deleteAppWidgetId(id)
+            } catch (_: Exception) {
+                // Ignore cleanup failure.
+            }
+        }
+    }
+
+    private fun deleteExistingBoundWidgetIfNeeded(keepId: Int) {
+        val oldId = bottomWidgetSelection.appWidgetId
+        if (oldId != AppWidgetManager.INVALID_APPWIDGET_ID && oldId != keepId) {
+            try {
+                appWidgetHost.deleteAppWidgetId(oldId)
+            } catch (_: Exception) {
+                // Ignore deletion errors.
+            }
+        }
+    }
+
+    private fun renderBottomWidget() {
+        bottomWidgetContainer.removeAllViews()
+        when (bottomWidgetSelection.type) {
+            BottomWidgetType.NONE -> {
+                extraWidgetListPaddingPx = 0
+                bottomWidgetContainer.background = null
+                bottomWidgetContainer.visibility = View.GONE
+            }
+
+            BottomWidgetType.SEARCH_BAR -> {
+                val pillHeight = dpToPx(52)
+                extraWidgetListPaddingPx = pillHeight + dpToPx(24)
+                val pill = LinearLayout(this).apply {
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        pillHeight
+                    )
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dpToPx(16), 0, dpToPx(16), 0)
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dpToPx(26).toFloat()
+                        setColor(appearance.surfaceColor)
+                    }
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { showSearchMode() }
+                    setOnLongClickListener {
+                        showWidgetPickerMode()
+                        true
+                    }
+                }
+                val icon = ImageView(this).apply {
+                    val size = dpToPx(18)
+                    layoutParams = LinearLayout.LayoutParams(size, size)
+                    setImageResource(R.drawable.ic_search)
+                    setColorFilter(appearance.secondaryTextColor)
+                }
+                val label = TextView(this).apply {
+                    val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    lp.marginStart = dpToPx(12)
+                    layoutParams = lp
+                    setText(R.string.search_hint)
+                    textSize = 15f
+                    setTextColor(appearance.secondaryTextColor)
+                }
+                pill.addView(icon)
+                pill.addView(label)
+
+                bottomWidgetContainer.background = null
+                bottomWidgetContainer.addView(pill)
+            }
+
+            BottomWidgetType.APP_WIDGET -> {
+                val widgetId = bottomWidgetSelection.appWidgetId
+                val info = appWidgetManager.getAppWidgetInfo(widgetId)
+                if (info == null) {
+                    extraWidgetListPaddingPx = 0
+                    bottomWidgetSelection = BottomWidgetSelection(BottomWidgetType.NONE)
+                    bottomWidgetStore.save(bottomWidgetSelection)
+                    bottomWidgetContainer.visibility = View.GONE
+                    updateMainListPadding()
+                    return
+                }
+
+                val targetHeightPx = info.minHeight.coerceIn(dpToPx(80), dpToPx(156))
+                extraWidgetListPaddingPx = targetHeightPx + dpToPx(24)
+
+                val hostView = appWidgetHost.createView(applicationContext, widgetId, info)
+                hostView.setAppWidget(widgetId, info)
+                hostView.layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    targetHeightPx
+                )
+                hostView.setPadding(0, 0, 0, 0)
+
+                val density = resources.displayMetrics.density.coerceAtLeast(1f)
+                val availableWidthPx =
+                    resources.displayMetrics.widthPixels - dpToPx(72) - insetLeft - insetRight
+                val widthDp = (availableWidthPx / density).coerceAtLeast(180f)
+                val heightDp = targetHeightPx / density
+                hostView.updateAppWidgetSize(Bundle(), listOf(SizeF(widthDp, heightDp)))
+
+                bottomWidgetContainer.background = null
+                bottomWidgetContainer.clipToOutline = false
+                bottomWidgetContainer.addView(hostView)
+            }
+        }
+        updateMainListPadding()
+        setBottomWidgetVisible(
+            currentMode == Mode.Home && bottomWidgetSelection.type != BottomWidgetType.NONE
+        )
+    }
+
+    private fun setBottomWidgetVisible(visible: Boolean) {
+        bottomWidgetContainer.animate().cancel()
+        if (visible && bottomWidgetContainer.childCount > 0) {
+            val wasVisible = bottomWidgetContainer.visibility == View.VISIBLE
+            bottomWidgetContainer.visibility = View.VISIBLE
+            if (!wasVisible) {
+                bottomWidgetContainer.alpha = 0f
+                bottomWidgetContainer.translationY = dpToPx(10).toFloat()
+            }
+            bottomWidgetContainer.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(180L)
+                .setInterpolator(easeOutCurve)
+                .withEndAction(null)
+                .start()
+        } else if (bottomWidgetContainer.visibility == View.VISIBLE) {
+            bottomWidgetContainer.animate()
+                .alpha(0f)
+                .translationY(dpToPx(10).toFloat())
+                .setDuration(140L)
+                .setInterpolator(easeOutCurve)
+                .withEndAction {
+                    bottomWidgetContainer.visibility = View.GONE
+                }
+                .start()
+        }
     }
 
     private fun loadBackgroundImageAsync() {
@@ -847,10 +1230,16 @@ class LauncherActivity : AppCompatActivity() {
         focusedAdapter.setAppearance(config)
         searchAdapter.setAppearance(config)
         favoritesPickerController.applyAppearance(config)
+        widgetPickerController.applyAppearance(config)
+        renderBottomWidget()
     }
 
     private fun updateSystemBars() {
-        val lightBars = if (currentMode == Mode.Appearance || currentMode == Mode.ChooseFavorites) {
+        val lightBars = if (
+            currentMode == Mode.Appearance ||
+            currentMode == Mode.ChooseFavorites ||
+            currentMode == Mode.WidgetPicker
+        ) {
             appearance.isLight
         } else {
             appearance.homeLightSystemBars
@@ -1148,6 +1537,15 @@ class LauncherActivity : AppCompatActivity() {
 
         addSheetAction(
             parent = actionsContainer,
+            iconRes = R.drawable.ic_widgets,
+            labelRes = R.string.setting_bottom_widget_title
+        ) {
+            dialog.dismiss()
+            showWidgetPickerMode()
+        }
+
+        addSheetAction(
+            parent = actionsContainer,
             iconRes = R.drawable.ic_home,
             labelRes = R.string.setting_choose_launcher_title
         ) {
@@ -1259,6 +1657,30 @@ class LauncherActivity : AppCompatActivity() {
         }
     }
 
+    private fun openTimer() {
+        val candidates = listOf(
+            Intent(AlarmClock.ACTION_SHOW_TIMERS),
+            Intent(AlarmClock.ACTION_SET_TIMER),
+            Intent(AlarmClock.ACTION_SHOW_ALARMS)
+        )
+        for (intent in candidates) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                return
+            } catch (_: ActivityNotFoundException) {
+                // Try next fallback clock action.
+            } catch (_: SecurityException) {
+                // Try next fallback if OEM restricts a specific action.
+            }
+        }
+        Toast.makeText(
+            this,
+            R.string.clock_timer_unavailable,
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
     private fun getBatteryPercent(): Int {
         val manager = getSystemService(BatteryManager::class.java)
         val level = manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
@@ -1266,4 +1688,9 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     private fun dpToPx(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val APPWIDGET_HOST_ID = 1024
+        private const val REQUEST_CONFIGURE_WIDGET = 2001
+    }
 }
