@@ -4,7 +4,11 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
+import android.graphics.Color
 import android.graphics.Rect
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.os.UserHandle
@@ -15,7 +19,6 @@ import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup.MarginLayoutParams
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -49,6 +52,7 @@ class LauncherActivity : AppCompatActivity() {
         data class Section(val key: String) : Mode()
         data object Settings : Mode()
         data object Search : Mode()
+        data object ChooseFavorites : Mode()
     }
 
     private lateinit var roleHelper: LauncherRoleHelper
@@ -73,7 +77,13 @@ class LauncherActivity : AppCompatActivity() {
     private lateinit var searchAdapter: LauncherListAdapter
 
     private lateinit var waveAlphabetView: WaveAlphabetView
+    private lateinit var letterBottomDock: View
+    private lateinit var dockHomeButton: View
+    private lateinit var dockFavoritesButton: View
+    private lateinit var dockSettingsButton: View
     private lateinit var letterSearchFab: ImageButton
+    private lateinit var chooseFavoritesOverlay: View
+    private lateinit var favoritesPickerController: FavoritesPickerController
 
     private val backgroundExecutor = Executors.newSingleThreadExecutor()
     private var launcherAppsService: LauncherApps? = null
@@ -143,7 +153,25 @@ class LauncherActivity : AppCompatActivity() {
         searchEmptyText = findViewById(R.id.searchEmptyText)
         searchList = findViewById(R.id.searchList)
         waveAlphabetView = findViewById(R.id.waveAlphabetView)
+        letterBottomDock = findViewById(R.id.letterBottomDock)
+        dockHomeButton = findViewById(R.id.dockHomeButton)
+        dockFavoritesButton = findViewById(R.id.dockFavoritesButton)
+        dockSettingsButton = findViewById(R.id.dockSettingsButton)
         letterSearchFab = findViewById(R.id.letterSearchFab)
+        chooseFavoritesOverlay = findViewById(R.id.chooseFavoritesOverlay)
+
+        favoritesPickerController = FavoritesPickerController(
+            overlayRoot = chooseFavoritesOverlay,
+            onApply = { selectedKeys ->
+                favoritesStore.setFavoriteKeys(selectedKeys)
+                Toast.makeText(this, R.string.favorites_picker_saved, Toast.LENGTH_SHORT).show()
+                showHomeMode()
+                bindHomeFavorites()
+            },
+            onCancel = {
+                showHomeMode()
+            }
+        )
 
         setupLists()
         setupSearchControls()
@@ -154,6 +182,15 @@ class LauncherActivity : AppCompatActivity() {
 
         focusedSectionOverlay.setOnClickListener {
             showHomeMode()
+        }
+        dockHomeButton.setOnClickListener {
+            showHomeMode()
+        }
+        dockFavoritesButton.setOnClickListener {
+            showChooseFavoritesMode()
+        }
+        dockSettingsButton.setOnClickListener {
+            showLauncherSettingsBottomSheet()
         }
         letterSearchFab.setOnClickListener {
             showSearchMode()
@@ -225,7 +262,6 @@ class LauncherActivity : AppCompatActivity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 val query = s?.toString().orEmpty()
-                searchClearButton.visibility = if (query.isNotEmpty()) View.VISIBLE else View.GONE
                 bindSearchResults(query)
             }
         })
@@ -245,7 +281,11 @@ class LauncherActivity : AppCompatActivity() {
         }
 
         searchClearButton.setOnClickListener {
-            searchInput.text?.clear()
+            if (!searchInput.text.isNullOrEmpty()) {
+                searchInput.text?.clear()
+            } else {
+                showHomeMode()
+            }
         }
 
         searchList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -318,9 +358,9 @@ class LauncherActivity : AppCompatActivity() {
         val root = findViewById<View>(R.id.launcherRoot)
         val baseMainBottom = mainList.paddingBottom
         val baseSearchListBottom = searchList.paddingBottom
-        val fabParams = letterSearchFab.layoutParams as MarginLayoutParams
-        val baseFabMarginEnd = fabParams.marginEnd
-        val baseFabMarginBottom = fabParams.bottomMargin
+        val baseDockStart = letterBottomDock.paddingStart
+        val baseDockEnd = letterBottomDock.paddingEnd
+        val baseDockBottom = letterBottomDock.paddingBottom
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
             val systemBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -355,11 +395,19 @@ class LauncherActivity : AppCompatActivity() {
                 insetRight,
                 insetBottom
             )
-            (letterSearchFab.layoutParams as MarginLayoutParams).apply {
-                marginEnd = baseFabMarginEnd + insetRight
-                bottomMargin = baseFabMarginBottom + insetBottom
-            }
-            letterSearchFab.requestLayout()
+            letterBottomDock.setPadding(
+                baseDockStart + insetLeft,
+                0,
+                baseDockEnd + insetRight,
+                baseDockBottom + insetBottom
+            )
+            favoritesPickerController.updateInsets(
+                left = insetLeft,
+                top = insetTop,
+                right = insetRight,
+                bottom = insetBottom,
+                imeBottom = ime.bottom
+            )
             WindowInsetsCompat.CONSUMED
         }
     }
@@ -427,6 +475,7 @@ class LauncherActivity : AppCompatActivity() {
 
             Mode.Settings -> bindSettingsSection()
             Mode.Search -> bindSearchResults(searchInput.text?.toString().orEmpty())
+            Mode.ChooseFavorites -> Unit
         }
     }
 
@@ -470,44 +519,25 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun bindSettingsSection() {
         focusedSectionTitle.text = getString(R.string.section_settings)
-        val isDefault = roleHelper.isDefaultHomeLauncher()
         focusedAdapter.submitItems(
             listOf(
                 LauncherListItem.SettingRow(
                     action = SettingAction.SEARCH_APPS,
-                    title = getString(R.string.setting_search_apps_title),
-                    subtitle = getString(R.string.setting_search_apps_subtitle),
+                    title = getString(R.string.menu_button_search_title),
+                    subtitle = getString(R.string.menu_button_search_subtitle),
                     iconRes = R.drawable.ic_search
                 ),
                 LauncherListItem.SettingRow(
-                    action = SettingAction.SET_DEFAULT,
-                    title = getString(R.string.setting_set_default_title),
-                    subtitle = getString(
-                        if (isDefault) {
-                            R.string.setting_set_default_subtitle_active
-                        } else {
-                            R.string.setting_set_default_subtitle_inactive
-                        }
-                    ),
-                    iconRes = R.drawable.ic_home
-                ),
-                LauncherListItem.SettingRow(
-                    action = SettingAction.EXIT_TO_DEFAULT,
-                    title = getString(R.string.setting_exit_default_title),
-                    subtitle = getString(
-                        if (isDefault) {
-                            R.string.setting_exit_default_subtitle_active
-                        } else {
-                            R.string.setting_exit_default_subtitle_preview
-                        }
-                    ),
-                    iconRes = R.drawable.ic_exit
-                ),
-                LauncherListItem.SettingRow(
-                    action = SettingAction.SYSTEM_SETTINGS,
-                    title = getString(R.string.setting_system_settings_title),
-                    subtitle = getString(R.string.setting_system_settings_subtitle),
+                    action = SettingAction.LAUNCHER_SETTINGS,
+                    title = getString(R.string.menu_button_settings_title),
+                    subtitle = getString(R.string.menu_button_settings_subtitle),
                     iconRes = R.drawable.ic_settings
+                ),
+                LauncherListItem.SettingRow(
+                    action = SettingAction.CHOOSE_FAVORITES,
+                    title = getString(R.string.menu_button_choose_favorites_title),
+                    subtitle = getString(R.string.menu_button_choose_favorites_subtitle),
+                    iconRes = R.drawable.ic_star
                 )
             )
         )
@@ -561,8 +591,10 @@ class LauncherActivity : AppCompatActivity() {
     private fun showHomeMode(keepDim: Boolean = false) {
         currentMode = Mode.Home
         hideKeyboard()
+        favoritesPickerController.hideKeyboard()
         fadeOutOverlay(focusedSectionOverlay)
         fadeOutOverlay(searchOverlay)
+        fadeOutOverlay(chooseFavoritesOverlay)
         setLetterSearchFabVisible(false)
 
         mainList.animate().cancel()
@@ -581,7 +613,9 @@ class LauncherActivity : AppCompatActivity() {
     private fun showSectionMode(sectionKey: String) {
         currentMode = Mode.Section(sectionKey)
         hideKeyboard()
+        favoritesPickerController.hideKeyboard()
         fadeOutOverlay(searchOverlay)
+        fadeOutOverlay(chooseFavoritesOverlay)
         updateFocusedOverlayPadding()
         bindFocusedSection(sectionKey)
         showOverlay(focusedSectionOverlay)
@@ -593,7 +627,9 @@ class LauncherActivity : AppCompatActivity() {
     private fun showSettingsMode() {
         currentMode = Mode.Settings
         hideKeyboard()
+        favoritesPickerController.hideKeyboard()
         fadeOutOverlay(searchOverlay)
+        fadeOutOverlay(chooseFavoritesOverlay)
         updateFocusedOverlayPadding()
         bindSettingsSection()
         showOverlay(focusedSectionOverlay)
@@ -604,7 +640,9 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun showSearchMode() {
         currentMode = Mode.Search
+        favoritesPickerController.hideKeyboard()
         fadeOutOverlay(focusedSectionOverlay)
+        fadeOutOverlay(chooseFavoritesOverlay)
         setLetterSearchFabVisible(false)
         searchInput.text?.clear()
         bindSearchResults("")
@@ -619,31 +657,43 @@ class LauncherActivity : AppCompatActivity() {
         }
     }
 
+    private fun showChooseFavoritesMode() {
+        currentMode = Mode.ChooseFavorites
+        hideKeyboard()
+        fadeOutOverlay(focusedSectionOverlay)
+        fadeOutOverlay(searchOverlay)
+        setLetterSearchFabVisible(false)
+        favoritesPickerController.open(
+            installedApps = allApps,
+            currentFavoriteKeys = favoritesStore.getFavoriteKeys(allApps)
+        )
+        showOverlay(chooseFavoritesOverlay)
+        hideMainList()
+        animateDim(visible = true)
+    }
+
     private fun setLetterSearchFabVisible(visible: Boolean) {
-        letterSearchFab.animate().cancel()
+        letterBottomDock.animate().cancel()
         if (visible) {
-            val wasVisible = letterSearchFab.visibility == View.VISIBLE
-            letterSearchFab.visibility = View.VISIBLE
+            val wasVisible = letterBottomDock.visibility == View.VISIBLE
+            letterBottomDock.visibility = View.VISIBLE
             if (!wasVisible) {
-                letterSearchFab.alpha = 0f
-                letterSearchFab.scaleX = 0.7f
-                letterSearchFab.scaleY = 0.7f
+                letterBottomDock.alpha = 0f
+                letterBottomDock.translationY = dpToPx(18).toFloat()
             }
-            letterSearchFab.animate()
+            letterBottomDock.animate()
                 .alpha(1f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .setDuration(150L)
+                .translationY(0f)
+                .setDuration(170L)
                 .withEndAction(null)
                 .start()
-        } else if (letterSearchFab.visibility == View.VISIBLE) {
-            letterSearchFab.animate()
+        } else if (letterBottomDock.visibility == View.VISIBLE) {
+            letterBottomDock.animate()
                 .alpha(0f)
-                .scaleX(0.7f)
-                .scaleY(0.7f)
-                .setDuration(120L)
+                .translationY(dpToPx(18).toFloat())
+                .setDuration(130L)
                 .withEndAction {
-                    letterSearchFab.visibility = View.GONE
+                    letterBottomDock.visibility = View.GONE
                 }
                 .start()
         }
@@ -725,12 +775,12 @@ class LauncherActivity : AppCompatActivity() {
         val sheetView = LayoutInflater.from(this)
             .inflate(R.layout.bottom_sheet_app_actions, null, false)
 
-        val container = sheetView.findViewById<View>(R.id.sheetContainer)
-        container.setPadding(
-            container.paddingLeft,
-            container.paddingTop,
-            container.paddingRight,
-            container.paddingBottom + insetBottom
+        val sheetRoot = sheetView.findViewById<View>(R.id.sheetRoot)
+        sheetRoot.setPadding(
+            sheetRoot.paddingLeft,
+            sheetRoot.paddingTop,
+            sheetRoot.paddingRight,
+            sheetRoot.paddingBottom + insetBottom
         )
 
         val isFav = favoritesStore.isFavorite(app.componentKey, allApps)
@@ -762,33 +812,13 @@ class LauncherActivity : AppCompatActivity() {
             ).show()
         }
 
-        if (isFav) {
-            val favKeys = favoritesStore.getFavoriteKeys(allApps)
-            val idx = favKeys.indexOf(app.componentKey)
-            if (idx > 0) {
-                addSheetAction(
-                    parent = actionsContainer,
-                    iconRes = R.drawable.ic_arrow_up,
-                    labelRes = R.string.menu_move_up
-                ) {
-                    dialog.dismiss()
-                    if (favoritesStore.moveFavorite(app.componentKey, -1, allApps)) {
-                        refreshUiForCurrentMode()
-                    }
-                }
-            }
-            if (idx in 0 until favKeys.lastIndex) {
-                addSheetAction(
-                    parent = actionsContainer,
-                    iconRes = R.drawable.ic_arrow_down,
-                    labelRes = R.string.menu_move_down
-                ) {
-                    dialog.dismiss()
-                    if (favoritesStore.moveFavorite(app.componentKey, 1, allApps)) {
-                        refreshUiForCurrentMode()
-                    }
-                }
-            }
+        addSheetAction(
+            parent = actionsContainer,
+            iconRes = R.drawable.ic_star,
+            labelRes = R.string.menu_choose_favorites
+        ) {
+            dialog.dismiss()
+            showChooseFavoritesMode()
         }
 
         addSheetAction(
@@ -813,7 +843,7 @@ class LauncherActivity : AppCompatActivity() {
         }
 
         dialog.setContentView(sheetView)
-        dialog.show()
+        showThemedBottomSheet(dialog)
     }
 
     private fun addSheetAction(
@@ -838,9 +868,107 @@ class LauncherActivity : AppCompatActivity() {
     private fun handleSettingClick(action: SettingAction) {
         when (action) {
             SettingAction.SEARCH_APPS -> showSearchMode()
-            SettingAction.SET_DEFAULT -> requestDefaultLauncher()
-            SettingAction.EXIT_TO_DEFAULT -> exitToSystemDefaultLauncher()
-            SettingAction.SYSTEM_SETTINGS -> openSystemSettings()
+            SettingAction.LAUNCHER_SETTINGS -> showLauncherSettingsBottomSheet()
+            SettingAction.CHOOSE_FAVORITES -> showChooseFavoritesMode()
+        }
+    }
+
+    private fun showLauncherSettingsBottomSheet() {
+        val dialog = BottomSheetDialog(this, R.style.Theme_OpenLauncher_BottomSheet)
+        val sheetView = LayoutInflater.from(this)
+            .inflate(R.layout.bottom_sheet_app_actions, null, false)
+
+        val sheetRoot = sheetView.findViewById<View>(R.id.sheetRoot)
+        sheetRoot.setPadding(
+            sheetRoot.paddingLeft,
+            sheetRoot.paddingTop,
+            sheetRoot.paddingRight,
+            sheetRoot.paddingBottom + insetBottom
+        )
+
+        val isDefault = roleHelper.isDefaultHomeLauncher()
+        val versionName = getAppVersionName()
+        sheetView.findViewById<ImageView>(R.id.sheetAppIcon).setImageResource(R.mipmap.ic_launcher)
+        sheetView.findViewById<TextView>(R.id.sheetAppName).setText(R.string.app_name)
+        sheetView.findViewById<TextView>(R.id.sheetAppSubtitle).text = getString(
+            if (isDefault) R.string.launcher_sheet_subtitle_active else R.string.launcher_sheet_subtitle_preview,
+            versionName
+        )
+
+        val actionsContainer = sheetView.findViewById<LinearLayout>(R.id.sheetActionsContainer)
+
+        addSheetAction(
+            parent = actionsContainer,
+            iconRes = R.drawable.ic_home,
+            labelRes = R.string.setting_choose_launcher_title
+        ) {
+            dialog.dismiss()
+            requestDefaultLauncher()
+        }
+
+        addSheetAction(
+            parent = actionsContainer,
+            iconRes = R.drawable.ic_settings,
+            labelRes = R.string.setting_system_settings_title
+        ) {
+            dialog.dismiss()
+            openSystemSettings()
+        }
+
+        addSheetAction(
+            parent = actionsContainer,
+            iconRes = R.drawable.ic_info,
+            labelRes = R.string.setting_launcher_info_title
+        ) {
+            dialog.dismiss()
+            openOwnAppInfo()
+        }
+
+        dialog.setContentView(sheetView)
+        showThemedBottomSheet(dialog)
+    }
+
+    private fun showThemedBottomSheet(dialog: BottomSheetDialog) {
+        dialog.setOnShowListener {
+            dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+                ?.setBackgroundColor(Color.TRANSPARENT)
+            dialog.window?.let { win ->
+                WindowCompat.getInsetsController(win, win.decorView).apply {
+                    isAppearanceLightStatusBars = false
+                    isAppearanceLightNavigationBars = false
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun openOwnAppInfo() {
+        try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", packageName, null)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(
+                this,
+                R.string.launcher_settings_unavailable,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    private fun getAppVersionName(): String {
+        return try {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, 0)
+            }
+            info.versionName ?: "1.0"
+        } catch (_: Exception) {
+            "1.0"
         }
     }
 
@@ -852,15 +980,6 @@ class LauncherActivity : AppCompatActivity() {
             return
         }
         openHomeSettings()
-    }
-
-    private fun exitToSystemDefaultLauncher() {
-        if (roleHelper.isDefaultHomeLauncher()) {
-            openHomeSettings()
-        } else {
-            startActivity(roleHelper.createDefaultHomeLaunchIntent())
-            finish()
-        }
     }
 
     private fun openHomeSettings() {

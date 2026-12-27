@@ -49,6 +49,10 @@ class FavoritesStore(context: Context) {
         return true
     }
 
+    fun setFavoriteKeys(keys: List<String>) {
+        saveFavoriteKeys(keys.distinct())
+    }
+
     private fun saveFavoriteKeys(keys: List<String>) {
         prefs.edit()
             .putBoolean(KEY_INITIALIZED, true)

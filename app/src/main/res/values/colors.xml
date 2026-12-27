@@ -1,18 +1,35 @@
 <resources>
-    <color name="launcher_scrim_rest">#22000000</color>
-    <color name="launcher_scrim_active">#8A000000</color>
+    <!-- Violet / Amethyst Palette -->
+    <color name="dark_amethyst">#FF10002B</color>
+    <color name="dark_amethyst_2">#FF240046</color>
+    <color name="indigo_ink">#FF3C096C</color>
+    <color name="indigo_velvet">#FF5A189A</color>
+    <color name="royal_violet">#FF7B2CBF</color>
+    <color name="lavender_purple">#FF9D4EDD</color>
+    <color name="mauve_magic">#FFC77DFF</color>
+    <color name="mauve">#FFE0AAFF</color>
+
+    <!-- Semantic Launcher Colors -->
+    <color name="launcher_scrim_rest">#2410002B</color>
+    <color name="launcher_scrim_active">#A610002B</color>
     <color name="launcher_text_primary">#FFFFFFFF</color>
-    <color name="launcher_text_secondary">#D9FFFFFF</color>
-    <color name="launcher_text_muted">#A6FFFFFF</color>
-    <color name="launcher_text_shadow">#C0000000</color>
-    <color name="launcher_accent">#FFE05A5A</color>
+    <color name="launcher_text_secondary">#E6E0AAFF</color>
+    <color name="launcher_text_muted">#B8E0AAFF</color>
+    <color name="launcher_text_shadow">#CC10002B</color>
+    <color name="launcher_accent">@color/royal_violet</color>
+    <color name="launcher_accent_light">@color/lavender_purple</color>
+    <color name="launcher_accent_soft">@color/mauve_magic</color>
     <color name="launcher_on_accent">#FFFFFFFF</color>
-    <color name="launcher_setting_badge">#38FFFFFF</color>
-    <color name="launcher_ripple">#33FFFFFF</color>
-    <color name="launcher_sheet_surface">#F218181D</color>
-    <color name="launcher_sheet_handle">#55FFFFFF</color>
-    <color name="launcher_sheet_divider">#1FFFFFFF</color>
-    <color name="launcher_danger">#FFFF6B6B</color>
+    <color name="launcher_setting_badge">#B33C096C</color>
+    <color name="launcher_ripple">#449D4EDD</color>
+    <color name="launcher_sheet_surface">@color/dark_amethyst</color>
+    <color name="launcher_sheet_surface_elevated">@color/dark_amethyst_2</color>
+    <color name="launcher_sheet_handle">#88C77DFF</color>
+    <color name="launcher_sheet_divider">#555A189A</color>
+    <color name="launcher_search_bar_bg">#CC240046</color>
+    <color name="launcher_search_bar_stroke">#887B2CBF</color>
+    <color name="launcher_drag_active">#CC3C096C</color>
+    <color name="launcher_danger">@color/mauve_magic</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
 </resources>

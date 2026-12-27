@@ -31,7 +31,7 @@
         android:paddingBottom="64dp"
         android:scrollbars="none" />
 
-    <!-- Focused overlay shown when scrubbing/selecting a letter (#, A-Z) or Settings (○) -->
+    <!-- Focused overlay shown when scrubbing/selecting a letter (#, A-Z) or Menu (○) -->
     <LinearLayout
         android:id="@+id/focusedSectionOverlay"
         android:layout_width="match_parent"
@@ -50,7 +50,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="32dp"
-            android:layout_marginBottom="10dp"
+            android:layout_marginBottom="12dp"
             android:fontFamily="sans-serif-medium"
             android:shadowColor="@color/launcher_text_shadow"
             android:shadowDx="0"
@@ -68,7 +68,7 @@
 
     </LinearLayout>
 
-    <!-- Search overlay shown when swiping up on Home or tapping Search All Apps -->
+    <!-- Search overlay with pill search bar + detached round close button -->
     <LinearLayout
         android:id="@+id/searchOverlay"
         android:layout_width="match_parent"
@@ -84,48 +84,58 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="52dp"
-            android:layout_marginStart="24dp"
+            android:layout_marginStart="20dp"
             android:layout_marginTop="16dp"
-            android:layout_marginEnd="8dp"
+            android:layout_marginEnd="6dp"
             android:layout_marginBottom="12dp"
-            android:background="@drawable/bg_search_bar"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="16dp"
-            android:paddingEnd="8dp">
+            android:orientation="horizontal">
 
-            <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:alpha="0.85"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_search" />
-
-            <EditText
-                android:id="@+id/searchInput"
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_marginStart="12dp"
                 android:layout_weight="1"
-                android:background="@null"
-                android:hint="@string/search_hint"
-                android:imeOptions="actionSearch"
-                android:importantForAutofill="no"
-                android:inputType="textNoSuggestions"
-                android:maxLines="1"
-                android:textColor="@color/launcher_text_primary"
-                android:textColorHint="@color/launcher_text_muted"
-                android:textSize="16sp" />
+                android:background="@drawable/bg_search_bar"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingEnd="14dp">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:alpha="0.85"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_search" />
+
+                <EditText
+                    android:id="@+id/searchInput"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:background="@null"
+                    android:hint="@string/search_hint"
+                    android:imeOptions="actionSearch"
+                    android:importantForAutofill="no"
+                    android:inputType="textNoSuggestions"
+                    android:maxLines="1"
+                    android:textColor="@color/launcher_text_primary"
+                    android:textColorHint="@color/launcher_text_muted"
+                    android:textSize="16sp" />
+
+            </LinearLayout>
 
             <ImageButton
                 android:id="@+id/searchClearButton"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
+                android:layout_marginStart="10dp"
+                android:background="@drawable/bg_search_circle"
                 android:contentDescription="@string/search_clear_description"
-                android:padding="10dp"
-                android:src="@drawable/ic_close"
-                android:visibility="gone" />
+                android:padding="15dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_close" />
 
         </LinearLayout>
 
@@ -164,23 +174,102 @@
         android:layout_height="match_parent"
         android:layout_gravity="end" />
 
-    <!-- Round search button shown in bottom-right corner while in letter-selection mode -->
-    <ImageButton
-        android:id="@+id/letterSearchFab"
-        android:layout_width="56dp"
-        android:layout_height="56dp"
-        android:layout_gravity="bottom|end"
-        android:layout_marginEnd="52dp"
-        android:layout_marginBottom="24dp"
+    <!-- Sculptural floating bottom pill dock + detached round Search button during letter mode -->
+    <LinearLayout
+        android:id="@+id/letterBottomDock"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
         android:alpha="0"
-        android:background="@drawable/bg_search_fab"
-        android:contentDescription="@string/search_button_description"
-        android:elevation="8dp"
-        android:padding="15dp"
-        android:scaleType="fitCenter"
-        android:scaleX="0.7"
-        android:scaleY="0.7"
-        android:src="@drawable/ic_search"
-        android:visibility="gone" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="20dp"
+        android:paddingEnd="52dp"
+        android:paddingBottom="22dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="56dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_pill_dock"
+            android:elevation="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp">
+
+            <ImageButton
+                android:id="@+id/dockHomeButton"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_dock_item"
+                android:contentDescription="@string/dock_home_description"
+                android:padding="11dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_home" />
+
+            <LinearLayout
+                android:id="@+id/dockFavoritesButton"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_dock_item_active"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_star" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="7dp"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:text="@string/dock_favorites_label"
+                    android:textColor="@color/launcher_text_primary"
+                    android:textSize="13.5sp" />
+
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/dockSettingsButton"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_dock_item"
+                android:contentDescription="@string/menu_button_settings_title"
+                android:padding="11dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_settings" />
+
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/letterSearchFab"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_marginStart="12dp"
+            android:background="@drawable/bg_search_fab"
+            android:contentDescription="@string/search_button_description"
+            android:elevation="8dp"
+            android:padding="15dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_search" />
+
+    </LinearLayout>
+
+    <!-- Full-screen Choose Favorites picker (search + DnD favorites on top + checkboxes + Apply) -->
+    <include layout="@layout/overlay_choose_favorites" />
 
 </FrameLayout>

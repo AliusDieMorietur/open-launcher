@@ -1,28 +1,44 @@
 <resources>
     <string name="app_name">Open Launcher</string>
-    <string name="section_settings">Settings</string>
+    <string name="section_settings">Menu</string>
     <string name="favorites_empty_hint">Swipe up to search or drag the right edge to find apps, then long-press to pin</string>
     <string name="search_hint">Search apps…</string>
     <string name="search_button_description">Search apps</string>
-    <string name="search_clear_description">Clear search</string>
+    <string name="search_clear_description">Clear or close search</string>
     <string name="search_no_results">No apps found</string>
-    <string name="setting_search_apps_title">Search All Apps</string>
-    <string name="setting_search_apps_subtitle">Type to search or browse all installed apps</string>
-    <string name="setting_set_default_title">Set as Default Launcher</string>
-    <string name="setting_set_default_subtitle_inactive">Replace the system home screen</string>
-    <string name="setting_set_default_subtitle_active">Currently active as default home</string>
-    <string name="setting_exit_default_title">Exit to System Default</string>
-    <string name="setting_exit_default_subtitle_active">Open Android Home app picker to switch back</string>
-    <string name="setting_exit_default_subtitle_preview">Return immediately to your default launcher</string>
+    <string name="dock_home_description">Return to Favorites</string>
+    <string name="dock_favorites_label">Favorites</string>
+
+    <!-- 3 main menu buttons at ○ -->
+    <string name="menu_button_search_title">Search</string>
+    <string name="menu_button_search_subtitle">Search and browse all installed apps</string>
+    <string name="menu_button_settings_title">Settings</string>
+    <string name="menu_button_settings_subtitle">Choose default launcher, system settings &amp; info</string>
+    <string name="menu_button_choose_favorites_title">Choose Favorites</string>
+    <string name="menu_button_choose_favorites_subtitle">Select apps and drag to reorder favorites</string>
+
+    <!-- Launcher Settings bottom sheet -->
+    <string name="launcher_sheet_subtitle_active">• v%1$s • Default home</string>
+    <string name="launcher_sheet_subtitle_preview">• v%1$s • Preview mode</string>
+    <string name="setting_choose_launcher_title">Choose Default Launcher</string>
     <string name="setting_system_settings_title">System Settings</string>
-    <string name="setting_system_settings_subtitle">Open Android device settings</string>
+    <string name="setting_launcher_info_title">Launcher App Info</string>
+
+    <!-- Choose Favorites picker -->
+    <string name="favorites_picker_title">Choose Favorites</string>
+    <string name="favorites_picker_section_favorites">Favorites (%1$d) — drag row to reorder</string>
+    <string name="favorites_picker_section_other">All Apps</string>
+    <string name="favorites_picker_cancel">Cancel</string>
+    <string name="favorites_picker_apply">Apply</string>
+    <string name="favorites_picker_saved">Favorites updated</string>
+
+    <!-- App long-press bottom sheet -->
     <string name="menu_add_favorite">Add to favorites</string>
     <string name="menu_remove_favorite">Remove from favorites</string>
-    <string name="menu_move_up">Move up in favorites</string>
-    <string name="menu_move_down">Move down in favorites</string>
+    <string name="menu_choose_favorites">Choose &amp; reorder favorites</string>
     <string name="menu_app_info">App info</string>
     <string name="menu_uninstall">Uninstall</string>
-    <string name="sheet_subtitle_favorite">Pinned to Favorites</string>
+    <string name="sheet_subtitle_favorite">• Pinned to Favorites</string>
     <string name="toast_added_favorite">Added %1$s to favorites</string>
     <string name="toast_removed_favorite">Removed %1$s from favorites</string>
     <string name="toast_launch_failed">Unable to open %1$s</string>

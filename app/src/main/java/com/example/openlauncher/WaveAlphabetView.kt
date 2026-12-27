@@ -14,6 +14,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import androidx.core.content.ContextCompat
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
@@ -85,9 +86,9 @@ class WaveAlphabetView @JvmOverloads constructor(
     }
 
     private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFE05A5A.toInt()
+        color = ContextCompat.getColor(context, R.color.launcher_accent)
         style = Paint.Style.FILL
-        setShadowLayer(10f * density, 0f, 3f * density, 0x66000000)
+        setShadowLayer(10f * density, 0f, 3f * density, 0x8810002B.toInt())
     }
 
     private val bubbleTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

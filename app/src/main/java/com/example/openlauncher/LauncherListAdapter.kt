@@ -10,9 +10,8 @@ import androidx.recyclerview.widget.RecyclerView
 
 enum class SettingAction {
     SEARCH_APPS,
-    SET_DEFAULT,
-    EXIT_TO_DEFAULT,
-    SYSTEM_SETTINGS
+    LAUNCHER_SETTINGS,
+    CHOOSE_FAVORITES
 }
 
 sealed class LauncherListItem {
